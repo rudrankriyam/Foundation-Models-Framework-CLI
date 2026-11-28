@@ -46,6 +46,9 @@ struct TokenCountCommand: AsyncParsableCommand {
     @Flag(name: .long, help: "Show per-component counts and estimator comparison.")
     var breakdown = false
 
+    @Option(name: .long, help: "Exit with status 1 if the reported input token count exceeds this limit.")
+    var maxInputTokens: Int?
+
     mutating func run() async throws {
         try validateOutputOptions()
         let output = try options.resolvedOutput()
@@ -58,16 +61,24 @@ struct TokenCountCommand: AsyncParsableCommand {
         }
 
         let report = await measure(input: input, artifacts: artifacts)
+        let inputTokenCount = report.usage.totalTokenCount
         if quiet {
-            print(report.usage.totalTokenCount)
-            return
+            print(inputTokenCount)
+        } else {
+            try CLIOutput.emit(
+                payload: report,
+                human: report.humanDescription(detailed: breakdown || options.verbose),
+                options: output
+            )
         }
 
-        try CLIOutput.emit(
-            payload: report,
-            human: report.humanDescription(detailed: breakdown || options.verbose),
-            options: output
-        )
+        if let maxInputTokens, inputTokenCount > maxInputTokens {
+            CLIOutput.emitError(
+                ValidationError("Reported input token count \(inputTokenCount) exceeds --max-input-tokens \(maxInputTokens)."),
+                format: output.format
+            )
+            throw ExitCode.failure
+        }
     }
 }
 
@@ -158,6 +169,9 @@ private extension TokenCountCommand {
     func validateOutputOptions() throws {
         if quiet && (breakdown || options.verbose || options.pretty || options.dryRun) {
             throw ValidationError("--quiet cannot be combined with --breakdown, --verbose, --pretty, or --dry-run.")
+        }
+        if let maxInputTokens, maxInputTokens <= 0 {
+            throw ValidationError("--max-input-tokens must be greater than 0.")
         }
     }
 
@@ -445,7 +459,8 @@ private extension TokenCountCommand {
             instructions: input.instructions?.value,
             promptSegments: input.promptSegments.map(\.value),
             schemaFile: artifacts.schema?.reference.filePath,
-            toolFiles: artifacts.tools.references.map(\.filePath)
+            toolFiles: artifacts.tools.references.map(\.filePath),
+            maxInputTokens: maxInputTokens
         )
         try CLIOutput.emit(
             payload: payload,
@@ -462,6 +477,7 @@ private struct TokenCountDryRunPayload: Encodable {
     let promptSegments: [String]
     let schemaFile: String?
     let toolFiles: [String]
+    let maxInputTokens: Int?
 }
 
 private extension Array {

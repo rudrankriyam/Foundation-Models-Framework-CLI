@@ -32,6 +32,23 @@ struct AFMCLITokenCountTests {
         #expect(json["componentTokenCount"] as? Int == total)
     }
 
+    @Test("An input token budget preserves output and exits nonzero when exceeded")
+    func inputTokenBudget() throws {
+        let prompt = "Estimate how many tokens are in this prompt."
+        let withinBudget = try runAFM("token-count", "--quiet", "--max-input-tokens", "100", prompt)
+        let overBudget = try runAFM("token-count", "--output", "json", "--max-input-tokens", "1", prompt)
+
+        #expect(withinBudget.status == 0)
+        #expect(withinBudget.stderr.isEmpty)
+        #expect(overBudget.status == 1)
+        let report = try parseJSONObject(overBudget.stdout)
+        let usage = try #require(report["usage"] as? [String: Any])
+        let tokenCount = try #require(usage["totalTokenCount"] as? Int)
+        #expect(tokenCount == Int(withinBudget.stdout))
+        let error = try parseJSONObject(overBudget.stderr)
+        #expect(error["message"] as? String == "Reported input token count \(tokenCount) exceeds --max-input-tokens 1.")
+    }
+
     @Test("Quiet mode matches Apple's fm tokenizer when it is installed")
     func quietModeMatchesFM() throws {
         let prompt = try runAFM("token-count", "--quiet", "Hello world")
