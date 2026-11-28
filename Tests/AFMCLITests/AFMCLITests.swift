@@ -238,6 +238,22 @@ func promptAndMessageSourceResolution() throws {
     #expect((chatJSON["messages"] as? [String]) == ["Message from file"])
 }
 
+@Test("Redirecting stdin from a directory reports a validation error")
+func unreadableStdinReportsValidationError() throws {
+    let descriptor = open(packageRoot().path(), O_RDONLY | O_DIRECTORY)
+    try #require(descriptor >= 0)
+    let directory = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+
+    let result = try runAFM(
+        ["session", "respond", "--dry-run", "--stdin"],
+        stdinFile: directory
+    )
+
+    #expect(result.status == 64)
+    #expect(result.stdout.isEmpty)
+    #expect(result.stderr.contains("Could not read --stdin input"))
+}
+
 @Test("Adapter paths validate early and appear in dry-run payloads")
 func adapterDryRunAndValidation() throws {
     let directory = URL(fileURLWithPath: NSTemporaryDirectory())

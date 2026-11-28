@@ -18,7 +18,8 @@ func runAFM(
 func runAFM(
     _ arguments: [String],
     environment: [String: String] = [:],
-    stdin: String? = nil
+    stdin: String? = nil,
+    stdinFile: FileHandle = .nullDevice
 ) throws -> CommandResult {
     let process = Process()
     let processEnvironment = ProcessInfo.processInfo.environment.merging(environment) { _, new in new }
@@ -31,7 +32,7 @@ func runAFM(
     let stdinPipe = stdin.map { _ in Pipe() }
     process.standardOutput = stdoutPipe
     process.standardError = stderrPipe
-    process.standardInput = stdinPipe ?? FileHandle.nullDevice
+    process.standardInput = stdinPipe ?? stdinFile
     process.arguments = arguments
 
     try process.run()
