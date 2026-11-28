@@ -46,7 +46,6 @@ jobs:
           swift build -c release --arch arm64 --arch x86_64 --product afm --scratch-path .build-release
           cp .build-release/apple/Products/Release/afm "release/afm_${VERSION}_macOS_universal"
           chmod +x "release/afm_${VERSION}_macOS_universal"
-          shasum -a 256 "release/afm_${VERSION}_macOS_universal" > "release/afm_${VERSION}_checksums.txt"
 
       - name: Detect signing configuration
         id: signing
@@ -85,6 +84,10 @@ jobs:
           APPLE_DEVELOPER_ID: ${{ secrets.APPLE_DEVELOPER_ID }}
         run: |
           codesign --force --sign "$APPLE_DEVELOPER_ID" --timestamp --options=runtime "release/afm_${VERSION}_macOS_universal"
+
+      - name: Generate release checksum
+        working-directory: release
+        run: shasum -a 256 "afm_${VERSION}_macOS_universal" > "afm_${VERSION}_checksums.txt"
 
       - name: Show release files
         run: ls -la release
