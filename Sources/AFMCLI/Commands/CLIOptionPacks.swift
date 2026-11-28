@@ -274,7 +274,12 @@ func readStandardInput(optionName: String, requiredMessage: String) throws -> Re
 }
 
 func readOptionalStandardInput(optionName: String) throws -> ResolvedTextInput? {
-    let data = FileHandle.standardInput.readDataToEndOfFile()
+    let data: Data
+    do {
+        data = try FileHandle.standardInput.readToEnd() ?? Data()
+    } catch {
+        throw ValidationError("Could not read \(optionName) input: \(error.localizedDescription)")
+    }
     guard let text = String(data: data, encoding: .utf8) else {
         throw ValidationError("Could not decode \(optionName) input as UTF-8 text.")
     }
