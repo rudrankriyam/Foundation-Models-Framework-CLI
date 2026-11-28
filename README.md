@@ -89,9 +89,11 @@ afm token-count --instructions @instructions.md --prompt @prompt.md --breakdown
 afm token-count --schema person-card --schema-dir .afm/schemas --prompt @person.txt
 afm token-count --tool demo-weather --prompt "Use the weather tool."
 afm token-count --output json --pretty --prompt @prompt.md
+afm token-count --max-input-tokens 1200 --prompt @prompt.md
 ```
 
 The JSON output includes provenance so you can tell exact tokenizer counts from estimates.
+In scripts, `--max-input-tokens` prints the report and exits with status 1 if the reported input count exceeds the budget.
 
 ## Sessions
 
