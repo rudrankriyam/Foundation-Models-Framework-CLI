@@ -10,8 +10,21 @@ enum ResponseText {
     }
 
     static func contains(_ phrase: String, in text: String) -> Bool {
+        let bare = phrase.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
+        if bare.count == 1, bare.contains(/\p{L}/), !bare.contains(unspaced) { return containsLetter(bare, in: text) }
         let marked = markUnits(phrase)
         return containsPhrase(phrase, in: text) || (marked != phrase && containsPhrase(marked, in: markUnits(text)))
+    }
+
+    /// One letter, as in multiple choice, keeps its case and accent and must stand alone: not in `T-shirt`, `z. B.`, `N/A` or `°C`.
+    private static func containsLetter(_ letter: String, in text: String) -> Bool {
+        let word = "[[\\p{L}\\p{M}\\p{N}]--[\\p{Han}\\p{Hiragana}\\p{Katakana}ー\\p{Hangul}\\p{Thai}\\p{Lao}\\p{Khmer}\\p{Myanmar}]]"
+        let joiner = "[-\u{2010}-\u{2013}/&+#]"
+        let before = "(?<!\(word))(?<!\(joiner))(?<!°\\s?)(?<!\\p{L}['’´])(?<!(?<!\\p{L})\\p{L}\\.)"
+        let after = "(?!\(word))(?!\(joiner))(?!['’´]\\p{L})(?!\\.\\p{L})(?!\\.\\s?\\p{L}\\.)(?!\\.(?<=(?<!\\p{L})\\p{L}\\.\\s\\p{L}\\.))"
+        return text.precomposedStringWithCanonicalMapping.range(
+            of: before + letter.precomposedStringWithCanonicalMapping + after, options: .regularExpression
+        ) != nil
     }
 
     /// Makes `5 kg` and `5kg` the same word. One-letter units are left out: `5G`, `10s` and `5M` are not units.
@@ -28,7 +41,9 @@ enum ResponseText {
         let actual = tokens(text)
         guard actual.count >= expected.count else { return false }
         return (0...(actual.count - expected.count)).contains { start in
-            zip(actual[start...], expected).allSatisfy { isSameWord($0, $1) || $0 == $1 + ".0" }
+            zip(actual[start...], expected).allSatisfy {
+                isSameWord($0, $1) || $0 == $1 + ".0" || $1.wholeMatch(of: /(\d+)(?:st|nd|rd|th)/)?.1 == $0[...]
+            }
         }
     }
 
@@ -86,19 +101,19 @@ enum ResponseText {
         value.replace(/([\p{L}\p{N}])-(?=\d)/) { "\($0.1) " }
         value.replace(/\b0?(\d{1,2})(?::00)?\s?([ap])\.?\s?m\b\.?/) { "\($0.1)\($0.2)m" }
         value.replace(/\b0?(\d{1,2}:\d{2})\s?([ap])\.?\s?m\b\.?/) { "\($0.1)\($0.2)m" }
-        value.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/) { "\($0.1)" }
         value.replace(/\b(jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec)\b\.?/) { match in
             months.split(separator: "|").first { $0.hasPrefix(match.1.prefix(3)) } ?? match.1
         }
         value = value.replacingOccurrences(
-            of: "\\b(\\d{1,2})(?: of)? (\(months))\\b", with: "$2 $1", options: .regularExpression)
+            of: "\\b0?(\\d{1,2})(?:st|nd|rd|th)?(?: of)? (\(months))\\b", with: "$2 $1", options: .regularExpression)
         value = value.replacingOccurrences(
-            of: "\\b(\(months)) 0(\\d)\\b", with: "$1 $2", options: .regularExpression)
+            of: "\\b(\(months)) 0?(\\d{1,2})(?:st|nd|rd|th)?\\b", with: "$1 $2", options: .regularExpression)
         // Letters keep their digits (`B3`), except in scripts without spaces (`答えは42です`).
         let word = Regex { NegativeLookahead { unspaced }; /[\p{L}\p{M}\p{N}]/ }
         let token = Regex {
             ChoiceOf {
-                Regex { /-?\d+(?:[.,:]\d+)*/; ZeroOrMore { word } }
+                Regex { /-?\d+(?:[.,:\/]\d+)*/; ZeroOrMore { word } }
+                Regex { OneOrMore { word }; /\d(?:[.,:]\d+)+/; ZeroOrMore { word } }
                 Regex { OneOrMore { word }; ZeroOrMore { "'"; OneOrMore { word } }; /[+#]*/ }
                 OneOrMore { unspaced }
             }

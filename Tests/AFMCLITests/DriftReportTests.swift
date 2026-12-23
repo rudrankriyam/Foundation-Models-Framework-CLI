@@ -104,6 +104,19 @@ struct DriftReportTests {
         #expect(report.limit?.contains("20/20") == true)
     }
 
+    @Test("A test that was stopped during its first case has nothing to compare", arguments: [3, 0])
+    func stoppedInFirstCase(timeouts: Int) throws {
+        let full = try run([20])
+        let runs = Array(full.runs[0].prefix(5)) + Array(repeating: RunRecord(failure: "timeout"), count: timeouts)
+        let stopped = SavedRun(environment: full.environment, suite: full.suite, runs: [runs], repeats: 20, complete: false)
+        let path = NSTemporaryDirectory() + "afm-stopped-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try stopped.write(to: path)
+        #expect { try DriftReport(before: full, after: SavedRun.load(from: path)) } throws: {
+            "\($0)".contains("Nothing to compare. case0: the test was stopped before all its runs finished")
+        }
+    }
+
     /// The checks depend on macOS, so a result graded on an older version must never be compared.
     @Test("Both files are graded now, not when they were saved")
     func gradesAtComparison() throws {
@@ -112,7 +125,7 @@ struct DriftReportTests {
         try run([20], tokens: 40).write(to: path)
         let text = try String(contentsOfFile: path, encoding: .utf8)
         let saved = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-        #expect(Set(saved.keys) == ["complete", "environment", "runs", "suite", "version"])
+        #expect(Set(saved.keys) == ["complete", "environment", "repeats", "runs", "suite", "version"])
         let record = try #require((saved["runs"] as? [[[String: Any]]])?.first?.first)
         #expect(Set(record.keys) == ["response", "inputTokens"])
 

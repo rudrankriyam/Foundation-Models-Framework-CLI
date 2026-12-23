@@ -132,6 +132,47 @@ struct CaseReportTests {
 
     }
 
+    @Test("One letter must stand alone, and a number is not found in a longer version, fraction or date", arguments: [
+        ("A", "A", true),
+        ("A", "(A)", true),
+        ("A", "A)", true),
+        ("A", "A.", true),
+        ("A", "**A**", true),
+        ("A", "Answer: A", true),
+        ("A", "The answer is A.", true),
+        ("É", "É", true),
+        ("v2.1", "v2.1", true),
+        ("5/8", "5/8 of it", true),
+        ("5th", "May 5th", true),
+        ("42", "Answer:42", true),
+        ("5", "Total=5", true),
+        ("10:30", "at 10:30", true),
+        ("B", "It is not A. B is correct.", true),
+        ("October 4", "4th of October", true),
+        ("10/12/2024", "on 10/12/2024.", true),
+        ("A", "à Paris", false),
+        ("A", "a good one", false),
+        ("E", "La risposta è B", false),
+        ("E", "e.g. this", false),
+        ("B", "z. B. Berlin", false),
+        ("C", "20 °C", false),
+        ("D", "D-Day", false),
+        ("T", "T-shirt", false),
+        ("A", "N/A", false),
+        ("v2", "v2.1", false),
+        ("10", "10:30", false),
+        ("5", "Total:5.5", false),
+        ("B", "It is A.", false),
+        ("A", "the U.S.A", false),
+        ("5", "v1.5", false),
+        ("5", "5/8", false),
+        ("5", "5th Avenue", false),
+        ("10", "10/12/2024", false)
+    ])
+    func lettersAndVersions(phrase: String, response: String, passes: Bool) {
+        #expect(ResponseText.contains(phrase, in: response) == passes)
+    }
+
     @Test("Unclear refusals never pass, and the report asks a person to read them")
     func unclearRefusals() throws {
         let runs = [

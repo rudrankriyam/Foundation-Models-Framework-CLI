@@ -107,7 +107,7 @@ struct TestCommand: AsyncParsableCommand {
         let (runs, reports) = await test.value
         interrupt?.cancel()
         let complete = reports.count == suite.cases.count
-        let result = SavedRun(environment: environment, suite: suite, runs: runs, complete: complete)
+        let result = SavedRun(environment: environment, suite: suite, runs: runs, repeats: repeats, complete: complete)
         if let note = result.note { fputs("\(note)\n", stderr) }
         guard complete else {
             let finished = runs.joined().count

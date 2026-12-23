@@ -135,7 +135,15 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
 | `json: { key: value }` | is only a JSON object, plain or in a code block, with these values; use `a.b` for nested keys. A sentence before it fails the check |
 
-`contains` knows no grammar, and fails when it is not sure. Attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, while a Korean phrase is also found at the start of a longer word. A single dot is a decimal point, so `1000` is not found in `1.000 Euro`; use `any: ["1000", "1.000"]` if both are right. Numbers in a list without spaces, such as `101,102,103`, are read as one number. Common units may be written with or without a space (`5 kg`, `5kg`), but `5` alone is not found in `5kg`. One-letter units such as `g` or `m` must be written as the answer writes them; use `any: ["5 g", "5g"]` for both. Short forms count as their full words, so `do` is found in "don't", and a plural counts as its singular, so `new` is found in "news".
+`contains` knows no grammar, and fails when it is not sure. Attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, while a Korean phrase is also found at the start of a longer word. A single dot is a decimal point, so `1000` is not found in `1.000 Euro`; use `any: ["1000", "1.000"]` if both are right. Numbers in a list without spaces, such as `101,102,103`, are read as one number. `5` is not found in `5th`, `5/8` or `v1.5`. Common units may be written with or without a space (`5 kg`, `5kg`), but `5` alone is not found in `5kg`. One-letter units such as `g` or `m` must be written as the answer writes them; use `any: ["5 g", "5g"]` for both. Short forms count as their full words, so `do` is found in "don't", and a plural counts as its singular, so `new` is found in "news".
+
+For multiple choice, a value of one letter must match in case and accent and stand alone, so `A` is found in "(A)" and "The answer is A." but not in "à Paris" or "T-shirt". `afm` cannot tell the answer `A` from the word in "A good idea". Add "Answer with one letter only." to the prompt, and use both checks:
+
+```yaml
+checks:
+  - contains: A
+  - maxWords: 1
+```
 
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 
@@ -159,7 +167,7 @@ afm drift before.json after.json
 - **Moved, but could be chance:** save both runs with a higher `--repeat` to find out.
 - **Same pass rate, different failures:** for example, wrong answers became refusals. This is not counted as a change.
 
-The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing. If the most common output is the same but the case starts or stops passing, it is listed as could be chance.
+The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing. If the most common output is the same but the case starts or stops passing, it is listed as could be chance. A small drop in every case at once, such as 20 cases at 19 of 20 each, is listed the same way but never counted as a change.
 
 Cases whose prompt, instructions, options or checks differ are skipped and named. A run that ended in an error counts as not passed, so when a case shows errors, check first whether the Mac was busy. Different wording is never a change by itself; `--verbose` shows it. The context size differs between macOS 26 and 27, so comparing those two always reports a change.
 
