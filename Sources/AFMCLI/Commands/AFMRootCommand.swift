@@ -12,7 +12,7 @@ struct AFMRootCommand: AsyncParsableCommand {
         commandName: "afm",
         abstract: "Native automation for Foundation Models sessions, schemas, and tools.",
         discussion: HelpText.root,
-        version: "0.2.0",
+        version: "0.3.0",
         subcommands: [
             AvailableCommand.self,
             QuotaUsageCommand.self,
