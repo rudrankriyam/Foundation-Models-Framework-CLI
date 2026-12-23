@@ -84,12 +84,13 @@ enum ResponseText {
         ) != nil
     }
 
-    /// Reads `1,000`, `1 000` and `1.000.000` as one number. `1.609` is a decimal, and `5 200` can be two numbers.
+    /// Reads `1,000`, `1 000`, `1 000,50` and `1.000.000` as one number. `1.609` is a decimal, and `5 200` can be two numbers.
     private static func joinThousands(_ text: String) -> String {
-        let number = /(^|[^\d.,])(\d{1,3}(?:(?:,\d{3})+|(?:\.\d{3}){2,}|(?:[\u{A0}\u{202F}]\d{3})+|(?: \d{3})+))(?!,?\d|\.\d{3})/
+        let number = /(^|[^\d.,])(\d{1,3}(?:(?:(?:,\d{3})+|(?:\.\d{3}){2,})(?!,?\d|\.\d{3})|(?:(?:[\u{A0}\u{202F}\u{2009}]\d{3})+|(?: 000)+)(?!\d)|(?: \d{3})+(?!\d|,\d{3}(?!\d))))([.,]\d)?/
         return text.replacing(number) { match in
             let groups = match.2.split { !$0.isNumber }
-            return match.2.contains(" ") && !groups.contains("000") ? match.0 : match.1 + groups.joined()
+            let mayBeTwo = match.2.contains(" ") && !groups.contains("000") && match.3 == nil
+            return mayBeTwo ? match.0 : match.1 + groups.joined() + (match.3 ?? "")
         }
     }
 
