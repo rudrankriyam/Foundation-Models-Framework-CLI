@@ -135,6 +135,8 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
 | `json: { key: value }` | is only a JSON object, plain or in a code block, with these values; use `a.b` for nested keys. A sentence before it fails the check |
 
+`contains` knows no grammar, and fails when it is not sure. Attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, while a Korean phrase is also found at the start of a longer word. A single dot is a decimal point, so `1000` is not found in `1.000 Euro`; use `any: ["1000", "1.000"]` if both are right. Numbers in a list without spaces, such as `101,102,103`, are read as one number.
+
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 
 Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it, so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
@@ -157,7 +159,7 @@ afm drift before.json after.json
 - **Moved, but could be chance:** save both runs with a higher `--repeat` to find out.
 - **Same pass rate, different failures:** for example, wrong answers became refusals. This is not counted as a change.
 
-The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing.
+The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing. If the most common output is the same but the case starts or stops passing, it is listed as could be chance.
 
 Cases whose prompt, instructions, options or checks differ are skipped and named. A run that ended in an error counts as not passed, so when a case shows errors, check first whether the Mac was busy. Different wording is never a change by itself; `--verbose` shows it. The context size differs between macOS 26 and 27, so comparing those two always reports a change.
 

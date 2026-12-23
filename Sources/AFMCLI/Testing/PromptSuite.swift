@@ -61,9 +61,27 @@ struct PromptSuite: Codable, Equatable, Sendable {
             }
             try node.sequence?.forEach(checkValues)
         }
-        guard let node = try Yams.compose(yaml: text, plainResolver()) else { return nil }
+        guard let node = try withTimeLimit({ try Yams.compose(yaml: text, plainResolver()) }) else { return nil }
         try checkValues(node)
         return node.any
+    }
+
+    /// Yams compares keys while it reads, which never ends for a key made of nested aliases, and it cannot be
+    /// interrupted. Counts the CPU time of this process, so a busy Mac does not matter.
+    private static func withTimeLimit<Value>(_ work: () throws -> Value) rethrows -> Value {
+        signal(SIGVTALRM) { _ in
+            let message: StaticString = "Error: Could not read the prompt file: it takes too long. Check its YAML aliases (*name)\n"
+            write(STDERR_FILENO, message.utf8Start, message.utf8CodeUnitCount)
+            _exit(64)
+        }
+        var limit = itimerval(it_interval: timeval(), it_value: timeval(tv_sec: 10, tv_usec: 0))
+        setitimer(ITIMER_VIRTUAL, &limit, nil)
+        defer {
+            limit.it_value = timeval()
+            setitimer(ITIMER_VIRTUAL, &limit, nil)
+            signal(SIGVTALRM, SIG_DFL)
+        }
+        return try work()
     }
 
     /// YAML 1.1 reads `10:30` as 630 and `yes` as true. Keep both as text, like JSON would.

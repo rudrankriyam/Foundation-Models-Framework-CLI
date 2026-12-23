@@ -51,9 +51,11 @@ struct DriftReportTests {
         #expect(!report.hasChanged)
         #expect(report.limit == "Smallest drop these runs could detect: from 20/20 to 13/20.")
         #expect(try DriftReport(before: run(others + [20]), after: run(others + [13])).hasChanged)
-        #expect(try DriftReport(before: run([3], of: 3), after: run([0], of: 3)).neededRuns == 4)
+        #expect(try DriftReport(before: run([3], of: 3), after: run([0], of: 3)).tooFewRuns?.contains("later file again with --repeat 4") == true)
         let seven = Array(repeating: 5, count: 7)
-        #expect(try DriftReport(before: run(seven, of: 5), after: run(seven, of: 5)).neededRuns == 6)
+        #expect(try DriftReport(before: run(seven, of: 5), after: run(seven, of: 5)).tooFewRuns?.contains("later file again with --repeat 6") == true)
+        let twenty = Array(repeating: 1, count: 20)
+        #expect(try DriftReport(before: run(twenty, of: 1), after: run(twenty, of: 1)).tooFewRuns?.contains("earlier file has only 1") == true)
     }
 
     @Test("Greedy runs compare outputs instead of using a test of chance", arguments: [
@@ -62,6 +64,8 @@ struct DriftReportTests {
     func greedy(options: String) throws {
         let before = try run([20], options: options)
         #expect(try !DriftReport(before: before, after: run([19], options: options)).hasChanged)
+        let shared = try DriftReport(before: before, after: run([12], options: options))
+        #expect(!shared.hasChanged && shared.unclear.first?.contains("now case0 12/20") == true)
         let changed = try DriftReport(before: before, after: run([1], options: options))
         #expect(changed.certain.first?.hasPrefix("case0: output changed") == true)
         #expect(changed.limit == nil)
