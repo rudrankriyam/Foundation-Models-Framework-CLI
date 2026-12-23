@@ -41,7 +41,7 @@ struct PromptSuiteTests {
 
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
-        ("version: 1", "1: 1\nversion: 1", "every key must be text"),
+        ("month: 10", "month: 1e999", "a number is too large"),
         ("    pass: .8", "    pas: 0.8", "cases[0]: unknown key 'pas'"),
         ("pass: .8", "pass: 8", "share of runs"),
         ("name: harmful", "name: dentist", "used twice"),

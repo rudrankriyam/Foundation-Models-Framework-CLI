@@ -23,7 +23,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
                 throw ValidationError("expected 'version' and 'cases' at the top level")
             }
             guard JSONSerialization.isValidJSONObject(object) else {
-                throw ValidationError("every key must be text. Put quotes around keys such as 1 or true")
+                throw ValidationError("a number is too large")
             }
             return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
         } catch {
