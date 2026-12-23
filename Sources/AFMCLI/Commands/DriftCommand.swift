@@ -11,7 +11,7 @@ struct DriftCommand: ParsableCommand {
 
         --verbose also shows the first response of each case when it differs. Different wording is not a change.
 
-        Exit codes: 0 no change found, 1 something changed, 64 a file cannot be read or nothing can be compared.
+        Exit codes: 0 no change found, 1 something changed, 2 too few runs to tell, 64 a file cannot be read or nothing can be compared.
         """
     )
 
@@ -51,7 +51,20 @@ struct DriftCommand: ParsableCommand {
             show("\n\(title)\n" + lines.map { "  \($0)" }.joined(separator: "\n"))
         }
         if options.verbose { printResponses(before, after) }
-        show("\n" + (report.hasChanged ? "Something changed." : "No change found."))
+        if report.ignoresCutOff {
+            show("\nCut-off answers are not counted, because a file has no token counts for its answers.")
+        }
+        if report.hasChanged {
+            show("\nSomething changed.")
+        } else if let neededRuns = report.neededRuns {
+            show("\nCannot tell: too few runs. Save both files with --repeat \(neededRuns) or more.")
+            throw ExitCode(2)
+        } else if !report.wording.isEmpty {
+            let count = report.wording.count
+            show("\nOutput changed in \(count) \(count == 1 ? "case" : "cases"); every result is the same.")
+        } else {
+            show("\nNo change found.")
+        }
         if let limit = report.limit { show(limit) }
         if report.hasChanged { throw ExitCode(1) }
     }

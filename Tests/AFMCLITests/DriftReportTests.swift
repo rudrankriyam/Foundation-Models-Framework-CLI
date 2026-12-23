@@ -51,7 +51,9 @@ struct DriftReportTests {
         #expect(!report.hasChanged)
         #expect(report.limit == "Smallest drop these runs could detect: from 20/20 to 13/20.")
         #expect(try DriftReport(before: run(others + [20]), after: run(others + [13])).hasChanged)
-        #expect(try DriftReport(before: run([3], of: 3), after: run([0], of: 3)).limit?.contains("too few") == true)
+        #expect(try DriftReport(before: run([3], of: 3), after: run([0], of: 3)).neededRuns == 4)
+        let seven = Array(repeating: 5, count: 7)
+        #expect(try DriftReport(before: run(seven, of: 5), after: run(seven, of: 5)).neededRuns == 6)
     }
 
     @Test("Greedy runs compare outputs instead of using a test of chance", arguments: [
@@ -59,10 +61,26 @@ struct DriftReportTests {
     ])
     func greedy(options: String) throws {
         let before = try run([20], options: options)
-        #expect(try !DriftReport(before: before, after: run([1], options: options)).hasChanged)
-        let changed = try DriftReport(before: before, after: run([0], options: options))
+        #expect(try !DriftReport(before: before, after: run([19], options: options)).hasChanged)
+        let changed = try DriftReport(before: before, after: run([1], options: options))
         #expect(changed.certain.first?.hasPrefix("case0: output changed") == true)
         #expect(changed.limit == nil)
+    }
+
+    @Test("A file without token counts does not turn cut-off answers into a change")
+    func missingTokenCounts() throws {
+        func answers(_ count: Int?) throws -> SavedRun {
+            let suite = try run([20], options: #"{"maxTokens": 5}"#).suite
+            let record = RunRecord(response: "yes", inputTokens: 40, outputTokens: count)
+            let failed = RunRecord(failure: "guardrail_violation", inputTokens: 0)
+            return SavedRun(
+                environment: .init(.init(operatingSystemName: "macOS", operatingSystemVersion: "27.2")),
+                suite: suite, runs: [(count == nil ? [failed] : []) + Array(repeating: record, count: count == nil ? 19 : 20)]
+            )
+        }
+        let report = try DriftReport(before: answers(nil), after: answers(5))
+        #expect(!report.hasChanged && report.ignoresCutOff)
+        #expect(try !DriftReport(before: answers(3), after: answers(3)).ignoresCutOff)
     }
 
     /// The checks depend on macOS, so a result graded on an older version must never be compared.

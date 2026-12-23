@@ -9,6 +9,9 @@ struct DriftReport {
     private(set) var unclear: [String] = []
     private(set) var skipped: [String] = []
     private(set) var limit: String?
+    /// Set when even a drop from every run to none would not count.
+    private(set) var neededRuns: Int?
+    private(set) var ignoresCutOff = false
 
     var hasChanged: Bool { !certain.isEmpty || !likely.isEmpty }
 
@@ -29,11 +32,15 @@ struct DriftReport {
         for pair in pairs {
             compare(
                 "\(pair.item.name): input tokens",
-                pair.before.compactMap(\.inputTokens).first, pair.after.compactMap(\.inputTokens).first
+                // A run that failed reports 0 input tokens.
+                pair.before.first { $0.response != nil }?.inputTokens, pair.after.first { $0.response != nil }?.inputTokens
             )
         }
 
-        let maxTokens = after.suite.options?.maxTokens
+        // Without token counts in both files, cut-off answers would show up in only one of them.
+        var maxTokens = after.suite.options?.maxTokens
+        let hasCounts = pairs.flatMap { $0.before + $0.after }.allSatisfy { $0.response == nil || $0.outputTokens != nil }
+        if maxTokens != nil, !hasCounts { (maxTokens, ignoresCutOff) = (nil, true) }
         if after.suite.options?.sampling == .greedy || after.suite.options?.temperature == 0 {
             compareGreedy(pairs, maxTokens: maxTokens)
         } else {
@@ -72,8 +79,7 @@ struct DriftReport {
     /// Greedy repeats are near-copies, not independent samples, so no test of chance applies.
     private mutating func compareGreedy(_ pairs: [Pair], maxTokens: Int?) {
         for pair in pairs {
-            let outputs = { (runs: [RunRecord]) in Set(runs.map { $0.response ?? $0.failure }) }
-            guard outputs(pair.before).isDisjoint(with: outputs(pair.after)) else { continue }
+            guard Self.commonest(pair.before).isDisjoint(with: Self.commonest(pair.after)) else { continue }
             let before = CaseReport(pair.item, runs: pair.before, maxTokens: maxTokens)
             let after = CaseReport(pair.item, runs: pair.after, maxTokens: maxTokens)
             if before.passed == after.passed {
@@ -82,6 +88,13 @@ struct DriftReport {
                 certain.append("\(after.name): output changed, passed \(CaseReport.passRate(before.passes, of: before.runs, unclear: before.unclear)), now \(after.summary)")
             }
         }
+    }
+
+    /// The most frequent output, or several when they tie.
+    private static func commonest(_ runs: [RunRecord]) -> Set<String?> {
+        let counts = Dictionary(grouping: runs) { $0.response ?? $0.failure }.mapValues(\.count)
+        let most = counts.values.max()
+        return Set(counts.filter { $0.value == most }.keys)
     }
 
     /// One test per case, on the pass count. The other counts are parts of the same runs, so they only explain it.
@@ -110,17 +123,20 @@ struct DriftReport {
                 unclear.append(line)
             }
         }
-        limit = Self.limit(cases: pairs.count, before: pairs[0].before.count, after: pairs[0].after.count)
+        let (old, new) = (pairs[0].before.count, pairs[0].after.count)
+        limit = Self.limit(cases: pairs.count, before: old, after: new)
+        if limit == nil {
+            neededRuns = (1...).first { Self.limit(cases: pairs.count, before: $0, after: $0) != nil }
+        }
     }
 
     /// The smallest drop from a perfect score that would have counted, for the case that moved most.
-    private static func limit(cases: Int, before: Int, after: Int) -> String {
-        let more = "Save both runs with a higher --repeat to detect smaller drops."
+    private static func limit(cases: Int, before: Int, after: Int) -> String? {
         let largest = (0..<after).last {
             DriftStatistics.fisherExact(before, of: before, $0, of: after) * Double(cases) < 0.05
         }
-        guard let largest else { return "These runs are too few to detect any change. \(more)" }
+        guard let largest else { return nil }
         let drop = "Smallest drop these runs could detect: from \(before)/\(before) to \(largest)/\(after)."
-        return largest * 2 < after ? "\(drop) \(more)" : drop
+        return largest * 2 < after ? "\(drop) Save both runs with a higher --repeat to detect smaller drops." : drop
     }
 }
