@@ -6,19 +6,23 @@ struct SavedRun: Codable, Equatable, Sendable {
     static let currentVersion = 1
 
     let version: Int
-    /// Always true so far. Lets a later version save a run that was stopped early.
+    /// False when the test was stopped early. The last cases then have fewer runs, or none.
     let complete: Bool
     let environment: RunEnvironment
     let suite: PromptSuite
     /// One list per case in `suite`, holding one record per repeat.
     let runs: [[RunRecord]]
+    private(set) var note: String?
 
-    init(environment: RunEnvironment, suite: PromptSuite, runs: [[RunRecord]]) {
+    init(environment: RunEnvironment, suite: PromptSuite, runs: [[RunRecord]], complete: Bool = true) {
         version = Self.currentVersion
-        complete = true
+        self.complete = complete
         self.environment = environment
         self.suite = suite
         self.runs = runs
+        if suite.options?.maxTokens != nil, runs.joined().contains(where: { $0.response != nil && $0.outputTokens == nil }) {
+            note = "Cut-off answers cannot be noticed, because some answers have no token count (needs macOS 26.4)."
+        }
     }
 
     init(from decoder: any Decoder) throws {
@@ -29,8 +33,9 @@ struct SavedRun: Codable, Equatable, Sendable {
         environment = try container.decode(RunEnvironment.self, forKey: .environment)
         suite = try container.decode(PromptSuite.self, forKey: .suite)
         runs = try container.decode([[RunRecord]].self, forKey: .runs)
-        guard complete, runs.count == suite.cases.count, let repeats = runs.first?.count, repeats > 0,
-              runs.allSatisfy({ $0.count == repeats }),
+        note = try container.decodeIfPresent(String.self, forKey: .note)
+        guard runs.count == suite.cases.count, let repeats = runs.first?.count, repeats > 0,
+              runs.allSatisfy({ $0.count == repeats || (!complete && $0.count < repeats) }),
               runs.joined().allSatisfy({ ($0.response == nil) != ($0.failure == nil) }) else {
             throw ValidationError("the saved run is incomplete")
         }
@@ -47,23 +52,38 @@ struct SavedRun: Codable, Equatable, Sendable {
     }
 
     /// Saved runs hold prompts and responses, so only the owner may read them.
-    /// If the file cannot be put in place, the run stays in a temporary file, because it may be impossible to repeat.
+    /// If the file cannot be written, the run goes to a temporary file, because it may be impossible to repeat.
     func write(to path: String) throws {
         let destination = URL(fileURLWithPath: expandedPathString(path))
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(self)
-        let temporary = [destination.deletingLastPathComponent(), FileManager.default.temporaryDirectory]
-            .map { $0.appending(path: ".afm-\(UUID().uuidString)") }
-            .first {
-                FileManager.default.createFile(atPath: $0.path, contents: data, attributes: [.posixPermissions: 0o600])
+        do {
+            let file = try Self.createNewFile(at: destination.path)
+            do {
+                try file.write(contentsOf: data)
+                try file.close()
+            } catch {
+                unlink(destination.path)
+                throw error
             }
-        guard let temporary else { throw ValidationError("Could not write \(destination.path)") }
-        // Unlike rename, link fails when another run has saved to the same path in the meantime.
-        guard link(temporary.path, destination.path) == 0 else {
-            throw ValidationError("Could not write \(destination.path). The run is kept in \(temporary.path)")
+        } catch {
+            let temporary = FileManager.default.temporaryDirectory.appending(path: "afm-\(UUID().uuidString).json")
+            guard let file = try? Self.createNewFile(at: temporary.path), (try? file.write(contentsOf: data)) != nil else {
+                throw error
+            }
+            throw ValidationError("\(promptFileErrorDescription(error)). The run is kept in \(temporary.path)")
         }
-        unlink(temporary.path)
+    }
+
+    /// Never replaces a file. Works on disks without hard links, too.
+    static func createNewFile(at path: String) throws -> FileHandle {
+        let file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard file >= 0 else {
+            let reason = errno == EEXIST ? "it already exists. Choose a new file" : String(cString: strerror(errno))
+            throw ValidationError("Cannot save to \(path): \(reason)")
+        }
+        return FileHandle(fileDescriptor: file, closeOnDealloc: true)
     }
 }
 

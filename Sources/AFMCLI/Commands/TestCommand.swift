@@ -28,10 +28,10 @@ struct TestCommand: AsyncParsableCommand {
 
         --save keeps the run so a later macOS version can be compared with it. The saved file contains your \
         prompts and the model's responses. Only your user account can read it. The json and junit formats also \
-        contain full responses, so check them before you upload them from CI.
+        contain full responses, so check them before you upload them from CI. Ctrl-C saves the runs that finished.
 
         Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or \
-        an option is wrong.
+        an option is wrong, 130 stopped with Ctrl-C.
         """
     )
 
@@ -43,6 +43,9 @@ struct TestCommand: AsyncParsableCommand {
 
     @Option(help: "Write the prompts and responses to a new file.")
     var save: String?
+
+    @Option(help: "Seconds to wait for one answer. A longer one counts as an error. Default: 120.")
+    var timeout = 120
 
     @Option(help: "Output format: text, json or junit. Default: text. --output json works too.")
     var format: Format?
@@ -62,6 +65,9 @@ struct TestCommand: AsyncParsableCommand {
         }
         if let repeats, repeats < 1 {
             throw ValidationError("--repeat must be at least 1")
+        }
+        guard (1...86_400).contains(timeout) else {
+            throw ValidationError("--timeout must be between 1 and 86400 seconds")
         }
     }
 
@@ -91,22 +97,22 @@ struct TestCommand: AsyncParsableCommand {
             print("Running \(plan)" + (options.verbose ? " on \(environment.summary)" : ""))
             fflush(stdout)
         }
-        var runs: [[RunRecord]] = []
-        var reports: [CaseReport] = []
-        for item in suite.cases {
-            var records: [RunRecord] = []
-            for index in 1...repeats {
-                showProgress(of: item.name, run: index, of: repeats)
-                records.append(await respond(to: item.prompt, in: suite))
+        let test = Task { await runCases(of: suite, repeats: repeats, format: format) }
+        let interrupt = cancelOnInterrupt(test)
+        let (runs, reports) = await test.value
+        interrupt?.cancel()
+        let complete = reports.count == suite.cases.count
+        let result = SavedRun(environment: environment, suite: suite, runs: runs, complete: complete)
+        if let note = result.note { fputs("\(note)\n", stderr) }
+        guard complete else {
+            let finished = runs.joined().count
+            if let save, finished > 0 {
+                do { try result.write(to: save) } catch { throw couldNotRun(error) }
+                fputs("Stopped. \(finished) finished runs are saved in \(save).\n", stderr)
+            } else {
+                fputs("Stopped. Nothing was saved.\n", stderr)
             }
-            if isatty(STDERR_FILENO) == 1 { fputs("\r\u{1B}[2K", stderr) }
-            let report = CaseReport(item, runs: records, maxTokens: suite.options?.maxTokens)
-            runs.append(records)
-            reports.append(report)
-            if format == .text {
-                print(report.text)
-                fflush(stdout)
-            }
+            throw ExitCode(130)
         }
 
         let passed = reports.allSatisfy(\.passed)
@@ -124,12 +130,53 @@ struct TestCommand: AsyncParsableCommand {
         }
         if let save {
             do {
-                try SavedRun(environment: environment, suite: suite, runs: runs).write(to: save)
+                try result.write(to: save)
             } catch {
                 throw couldNotRun(error)
             }
         }
         if !passed { throw ExitCode(1) }
+    }
+
+    /// Every case has a list of runs, but only finished cases have a report.
+    private func runCases(of suite: PromptSuite, repeats: Int, format: Format) async -> ([[RunRecord]], [CaseReport]) {
+        var runs = Array(repeating: [RunRecord](), count: suite.cases.count)
+        var reports: [CaseReport] = []
+        for (position, item) in suite.cases.enumerated() {
+            for index in 1...repeats {
+                showProgress(of: item.name, run: index, of: repeats)
+                guard let record = await respondInTime(to: item.prompt, in: suite), !Task.isCancelled else {
+                    clearProgress()
+                    return (runs, reports)
+                }
+                runs[position].append(record)
+            }
+            clearProgress()
+            let report = CaseReport(item, runs: runs[position], maxTokens: suite.options?.maxTokens)
+            reports.append(report)
+            if format == .text {
+                print(report.text)
+                fflush(stdout)
+            }
+        }
+        return (runs, reports)
+    }
+
+    /// The first Ctrl-C stops the test, a second one ends the process. A background job keeps ignoring Ctrl-C.
+    private func cancelOnInterrupt(_ test: Task<([[RunRecord]], [CaseReport]), Never>) -> (any DispatchSourceSignal)? {
+        let previous = signal(SIGINT, SIG_IGN)
+        if unsafeBitCast(previous, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self) { return nil }
+        let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
+        source.setEventHandler {
+            signal(SIGINT, SIG_DFL)
+            test.cancel()
+        }
+        source.resume()
+        return source
+    }
+
+    private func clearProgress() {
+        if isatty(STDERR_FILENO) == 1 { fputs("\r\u{1B}[2K", stderr) }
     }
 
     private func showProgress(of name: String, run: Int, of repeats: Int) {
@@ -152,6 +199,21 @@ struct TestCommand: AsyncParsableCommand {
         let summary: String
         let environment: RunEnvironment
         let cases: [CaseReport]
+    }
+
+    /// Nil when the test was stopped. Does not wait for the model to notice that it was cancelled.
+    private func respondInTime(to prompt: String, in suite: PromptSuite) async -> RunRecord? {
+        let (results, continuation) = AsyncStream<RunRecord>.makeStream()
+        let answer = Task { continuation.yield(await respond(to: prompt, in: suite)) }
+        let timer = Task {
+            try await Task.sleep(for: .seconds(timeout))
+            continuation.yield(RunRecord(failure: "timeout", failureDetail: "No answer within \(timeout) seconds (--timeout)"))
+        }
+        defer {
+            answer.cancel()
+            timer.cancel()
+        }
+        return await results.first { _ in true }
     }
 
     private func respond(to prompt: String, in suite: PromptSuite) async -> RunRecord {
@@ -186,12 +248,7 @@ struct TestCommand: AsyncParsableCommand {
     /// A baseline cannot be collected again after macOS updates, so never replace a file.
     private func requireNewFile(at path: String) throws {
         let path = expandedPathString(path)
-        let file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard file >= 0 else {
-            let reason = errno == EEXIST ? "it already exists. Choose a new file" : String(cString: strerror(errno))
-            throw ValidationError("Cannot save to \(path): \(reason)")
-        }
-        close(file)
+        try SavedRun.createNewFile(at: path).close()
         unlink(path)
     }
 

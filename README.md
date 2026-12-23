@@ -139,11 +139,11 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 
-Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it, so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
+Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it (not on disks without permissions, such as exFAT), so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
 
-Pressing Ctrl-C keeps nothing so far. A single answer has no time limit. When every run ends in an error, the cases have failed, so the exit code is 1.
+Ctrl-C stops the test and, with `--save`, keeps the runs that finished; `drift` then skips the cases with missing runs and names them. An answer that takes longer than 120 seconds counts as an error of that run; `--timeout` changes the limit. When every run ends in an error, the cases have failed, so the exit code is 1.
 
-Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or an option is wrong.
+Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or an option is wrong, 130 stopped with Ctrl-C.
 
 ### After a macOS update
 

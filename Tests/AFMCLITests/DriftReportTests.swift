@@ -88,6 +88,22 @@ struct DriftReportTests {
     }
 
     /// The checks depend on macOS, so a result graded on an older version must never be compared.
+    @Test("A test that was stopped early compares only the cases with all their runs")
+    func stoppedEarly() throws {
+        let full = try run([20, 20, 20])
+        let stopped = SavedRun(
+            environment: full.environment, suite: full.suite,
+            runs: [full.runs[0], Array(full.runs[1].prefix(7)), []], complete: false
+        )
+        let path = NSTemporaryDirectory() + "afm-stopped-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try stopped.write(to: path)
+        let report = try DriftReport(before: SavedRun.load(from: path), after: full)
+        #expect(!report.hasChanged)
+        #expect(report.skipped.map { $0.prefix(6) } == ["case1:", "case2:"])
+        #expect(report.limit?.contains("20/20") == true)
+    }
+
     @Test("Both files are graded now, not when they were saved")
     func gradesAtComparison() throws {
         let path = NSTemporaryDirectory() + "afm-drift-\(UUID().uuidString).json"
