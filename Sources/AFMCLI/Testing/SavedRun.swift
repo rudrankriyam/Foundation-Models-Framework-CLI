@@ -1,37 +1,35 @@
 import ArgumentParser
 import Foundation
 import FoundationModelEvaluation
+import FoundationModelsKit
 
-/// The records in the cassette are ordered by case, then by repeat.
 struct SavedRun: Codable, Equatable, Sendable {
     static let currentVersion = 1
 
     let version: Int
-    let repeats: Int
+    let fingerprint: FoundationModelRuntimeFingerprint
     let suite: PromptSuite
-    let cassette: FoundationModelTextGenerationCassette
+    /// One list per case in `suite`, holding one record per repeat.
+    let runs: [[RunRecord]]
 
-    init(repeats: Int, suite: PromptSuite, cassette: FoundationModelTextGenerationCassette) {
+    init(fingerprint: FoundationModelRuntimeFingerprint, suite: PromptSuite, runs: [[RunRecord]]) {
         version = Self.currentVersion
-        self.repeats = repeats
+        self.fingerprint = fingerprint
         self.suite = suite
-        self.cassette = cassette
+        self.runs = runs
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
         try requireVersion(version, supported: Self.currentVersion, of: "Saved run")
-        repeats = try container.decode(Int.self, forKey: .repeats)
+        fingerprint = try container.decode(FoundationModelRuntimeFingerprint.self, forKey: .fingerprint)
         suite = try container.decode(PromptSuite.self, forKey: .suite)
-        cassette = try container.decode(FoundationModelTextGenerationCassette.self, forKey: .cassette)
-        guard repeats > 0, cassette.records.count == repeats * suite.cases.count else {
-            throw ValidationError("The saved run is incomplete.")
+        runs = try container.decode([[RunRecord]].self, forKey: .runs)
+        guard runs.count == suite.cases.count, let repeats = runs.first?.count, repeats > 0,
+              runs.allSatisfy({ $0.count == repeats }) else {
+            throw ValidationError("the saved run is incomplete")
         }
-    }
-
-    func outcomes(forCaseAt index: Int) -> [FoundationModelRecordedGenerationOutcome] {
-        cassette.records[(index * repeats)..<((index + 1) * repeats)].map(\.outcome)
     }
 
     static func load(from path: String) throws -> Self {
@@ -59,4 +57,12 @@ struct SavedRun: Codable, Equatable, Sendable {
             throw AFMRuntimeError.fileWriteFailed(destination.path)
         }
     }
+}
+
+struct RunRecord: Codable, Equatable, Sendable {
+    var response: String?
+    var failure: FoundationModelErrorProjection.Category?
+    var failureDetail: String?
+    var inputTokens: Int?
+    var outputTokens: Int?
 }

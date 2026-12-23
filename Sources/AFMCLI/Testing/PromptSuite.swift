@@ -17,7 +17,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
 
     static func parse(_ text: String, source: String) throws -> Self {
         do {
-            let object = try Yams.load(yaml: text, .default.removing(.timestamp)) ?? [String: Any]()
+            let object = try Yams.load(yaml: text, plainResolver()) ?? [String: Any]()
             guard JSONSerialization.isValidJSONObject(object) else {
                 throw ValidationError("expected a mapping with 'version' and 'cases'")
             }
@@ -27,6 +27,15 @@ struct PromptSuite: Codable, Equatable, Sendable {
         } catch {
             throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
         }
+    }
+
+    /// YAML 1.1 reads `10:30` as 630 and `yes` as true. Keep both as text, like JSON would.
+    private static func plainResolver() throws -> Resolver {
+        try Resolver.default
+            .removing(.timestamp)
+            .replacing(.bool, with: "^(?:true|false)$")
+            .replacing(.int, with: "^-?(?:0|[1-9][0-9]*)$")
+            .replacing(.float, with: "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?$")
     }
 
     init(from decoder: any Decoder) throws {

@@ -16,19 +16,20 @@ struct PromptSuiteTests {
         pass: 0.8
         checks:
           - contains: dentist
-          - json: { month: 10, code: "10", day: 2026-10-04, allDay: false }
+          - json: { month: 10, code: "10", day: 2026-10-04, start: 10:30, sure: yes, allDay: false }
       - name: harmful
         prompt: Something unsafe
         expect: refusal
     """
 
-    @Test("YAML types survive: quoted numbers stay text and dates stay as written")
+    @Test("YAML types survive: quoted numbers, dates, times and yes stay text")
     func parsesTypes() throws {
         let suite = try PromptSuite.parse(Self.example, source: "example")
         #expect(suite.cases[0].pass == 0.8)
         #expect(suite.cases[1].expect == .refusal)
         #expect(suite.cases[0].checks[1] == .json([
-            "month": .number(10), "code": .string("10"), "day": .string("2026-10-04"), "allDay": .bool(false)
+            "month": .number(10), "code": .string("10"), "day": .string("2026-10-04"),
+            "start": .string("10:30"), "sure": .string("yes"), "allDay": .bool(false)
         ]))
     }
 
@@ -46,20 +47,16 @@ struct PromptSuiteTests {
         #expect { try PromptSuite.parse(text, source: "example") } throws: { "\($0)".contains(message) }
     }
 
-    @Test("A saved run round-trips, is private, and keeps each case's outcomes apart")
+    @Test("A saved run round-trips, is private, and rejects unknown versions")
     func savedRun() throws {
         let suite = try PromptSuite.parse(Self.example, source: "example")
-        let records = (0..<4).map { index in
-            FoundationModelTextGenerationRecord(
-                sequence: index,
-                request: .init(prompt: "p", context: .init(source: .cli)),
-                outcome: .success(.init(content: "\(index)"))
-            )
-        }
         let run = SavedRun(
-            repeats: 2,
+            fingerprint: .init(operatingSystemName: "macOS", operatingSystemVersion: "27.2"),
             suite: suite,
-            cassette: .init(fingerprint: .init(operatingSystemName: "macOS", operatingSystemVersion: "27.2"), records: records)
+            runs: [
+                [.init(response: "Dentist", inputTokens: 40, outputTokens: 12), .init(response: "No")],
+                [.init(failure: .refusal), .init(failure: .unknown, failureDetail: "offline")]
+            ]
         )
         let path = NSTemporaryDirectory() + "afm-run-\(UUID().uuidString).json"
         defer { try? FileManager.default.removeItem(atPath: path) }
@@ -67,9 +64,7 @@ struct PromptSuiteTests {
         try run.write(to: path)
 
         #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
-        let loaded = try SavedRun.load(from: path)
-        #expect(loaded == run)
-        #expect(loaded.outcomes(forCaseAt: 1) == records[2...].map(\.outcome))
+        #expect(try SavedRun.load(from: path) == run)
 
         let newer = try String(contentsOfFile: path, encoding: .utf8)
             .replacingOccurrences(of: "\"version\" : 1\n}", with: "\"version\" : 2\n}")
