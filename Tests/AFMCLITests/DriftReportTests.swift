@@ -85,9 +85,9 @@ struct DriftReportTests {
         let report = try DriftReport(before: answers(nil), after: answers(5))
         #expect(!report.hasChanged && report.ignoresCutOff)
         #expect(try !DriftReport(before: answers(3), after: answers(3)).ignoresCutOff)
+        #expect(try answers(nil).note != nil && answers(3).note == nil)
     }
 
-    /// The checks depend on macOS, so a result graded on an older version must never be compared.
     @Test("A test that was stopped early compares only the cases with all their runs")
     func stoppedEarly() throws {
         let full = try run([20, 20, 20])
@@ -104,6 +104,7 @@ struct DriftReportTests {
         #expect(report.limit?.contains("20/20") == true)
     }
 
+    /// The checks depend on macOS, so a result graded on an older version must never be compared.
     @Test("Both files are graded now, not when they were saved")
     func gradesAtComparison() throws {
         let path = NSTemporaryDirectory() + "afm-drift-\(UUID().uuidString).json"

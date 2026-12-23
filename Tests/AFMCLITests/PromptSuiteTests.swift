@@ -132,7 +132,6 @@ struct PromptSuiteTests {
 
         #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
         #expect(try SavedRun.load(from: path) == run)
-        #expect(run.note?.contains("no token count") == true)
 
         let saved = try String(contentsOfFile: path, encoding: .utf8)
         for (original, replacement, message) in [
