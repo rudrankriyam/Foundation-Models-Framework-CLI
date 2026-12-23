@@ -10,7 +10,7 @@ struct RootStatusPayload: Encodable {
 struct AFMRootCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "afm",
-        abstract: "Native automation for Foundation Models sessions and local services.",
+        abstract: "Native automation for Foundation Models sessions, schemas, and tools.",
         discussion: HelpText.root,
         version: "0.2.0",
         subcommands: [
@@ -23,8 +23,7 @@ struct AFMRootCommand: AsyncParsableCommand {
             SchemaCommand.self,
             ToolCommand.self,
             TranscriptCommand.self,
-            FeedbackCommand.self,
-            ServeCommand.self
+            FeedbackCommand.self
         ]
     )
 
@@ -43,10 +42,10 @@ struct AFMRootCommand: AsyncParsableCommand {
 
         let payload = RootStatusPayload(
             name: Self.configuration.commandName ?? "afm",
-            summary: "Workflow-first CLI for Foundation Models sessions, schemas, tools, exports, and local services.",
+            summary: "Workflow-first CLI for Foundation Models sessions, schemas, tools, and exports.",
             commands: [
                 "available", "quota-usage", "model", "token-count", "tag", "session",
-                "schema", "tool", "transcript", "feedback", "serve"
+                "schema", "tool", "transcript", "feedback"
             ]
         )
         let human: String

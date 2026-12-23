@@ -70,8 +70,7 @@ func leafCommandHelpCoverage() throws {
         ["tool", "validate", "--help"],
         ["tool", "call", "--help"],
         ["transcript", "export", "--help"],
-        ["feedback", "export", "--help"],
-        ["serve", "--help"]
+        ["feedback", "export", "--help"]
     ]
 
     for command in commands {

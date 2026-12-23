@@ -20,7 +20,7 @@ struct AFMEntryPoint {
 
         let rootCommands = [
             "available", "quota-usage", "model", "token-count", "tag", "session",
-            "schema", "tool", "transcript", "feedback", "serve", "help", "version"
+            "schema", "tool", "transcript", "feedback", "help", "version"
         ]
         if !rootCommands.contains(firstArgument) {
             if let suggestion = suggestRootCommand(for: firstArgument) {
