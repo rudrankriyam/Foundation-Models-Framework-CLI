@@ -1,6 +1,5 @@
 import ArgumentParser
 import Foundation
-import FoundationModels
 
 enum CLIOutputFormat: String, CaseIterable, Codable, ExpressibleByArgument {
     case text
@@ -83,42 +82,11 @@ private struct ErrorPayload: Encodable {
 }
 
 func afmErrorMessage(for error: Error) -> String {
-    if let afmError = error as? AFMRuntimeError {
-        return afmError.errorDescription ?? String(describing: afmError)
-    }
     if let validation = error as? ValidationError {
         return validation.description
-    }
-    if let generationError = error as? LanguageModelSession.GenerationError {
-        return afmGenerationErrorMessage(generationError)
     }
     if let localized = error as? LocalizedError, let message = localized.errorDescription {
         return message
     }
     return error.localizedDescription
-}
-
-private func afmGenerationErrorMessage(_ error: LanguageModelSession.GenerationError) -> String {
-    switch error {
-    case .exceededContextWindowSize:
-        return "The session exceeded the model context window. Start a new session, shorten prompts, or lower response length."
-    case .assetsUnavailable:
-        return "Foundation Models assets are unavailable right now. Verify availability and try again later."
-    case .guardrailViolation:
-        return "The request or response triggered Foundation Models guardrails."
-    case .unsupportedGuide:
-        return "The request used an unsupported generation guide."
-    case .unsupportedLanguageOrLocale:
-        return "The requested language or locale is not supported."
-    case .decodingFailure:
-        return "The model response could not be decoded into the requested structure."
-    case .rateLimited:
-        return "The request was rate limited."
-    case .concurrentRequests:
-        return "A second request was attempted while the session was already responding."
-    case .refusal(let refusal, _):
-        return "The model refused to answer. Use feedback export or inspect the refusal explanation. Transcript entries: \(refusal)"
-    @unknown default:
-        return error.localizedDescription
-    }
 }

@@ -102,7 +102,6 @@ Use `session` for one-shot prompting, streaming, and shared-context conversation
 ```bash
 afm session respond --prompt "Summarize Foundation Models in one paragraph."
 afm session respond --prompt @prompt.txt
-afm session respond --adapter ~/MyAdapter.fmadapter --prompt "Rewrite this in my style."
 afm session respond --use-case content-tagging --prompt "Organize this photo library item."
 afm session stream --prompt "Write a short poem about rain."
 afm session chat --message "Hello" --message "Now answer in French."
@@ -114,6 +113,8 @@ Streaming JSON output is newline-delimited so scripts and agents can react while
 afm session stream --output json --prompt "Reply with three short lines."
 afm session chat --stream --output json --message "Hello" --message "Keep going."
 ```
+
+`--adapter ~/MyAdapter.fmadapter` works on macOS 26 only. Apple removed custom adapters in macOS 27, where `afm` prints a warning.
 
 ## Structured Output
 

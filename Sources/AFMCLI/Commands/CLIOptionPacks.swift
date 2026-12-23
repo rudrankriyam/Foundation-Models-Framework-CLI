@@ -176,7 +176,7 @@ struct ToolSourceOptions: ParsableArguments {
 }
 
 struct AdapterOptions: ParsableArguments {
-    @Option(name: .long, help: "Path to a Foundation Models adapter package (.fmadapter).")
+    @Option(name: .long, help: "Path to a Foundation Models adapter package (.fmadapter). macOS 26 only.")
     var adapter: String?
 
     func resolveAdapterPath(guardrails: FoundationModelGuardrails) throws -> String? {
@@ -188,7 +188,11 @@ struct AdapterOptions: ParsableArguments {
                 "--adapter only supports the framework's default guardrails."
             )
         }
-        return try validatedAdapterPath(adapter, optionName: "--adapter")
+        let path = try validatedAdapterPath(adapter, optionName: "--adapter")
+        if #available(macOS 27, *) {
+            fputs("Warning: Apple removed custom adapters in macOS 27, so --adapter only works on macOS 26.\n", stderr)
+        }
+        return path
     }
 }
 
