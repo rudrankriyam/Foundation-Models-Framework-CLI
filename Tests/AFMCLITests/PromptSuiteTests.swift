@@ -97,7 +97,8 @@ struct PromptSuiteTests {
 
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
-        ("name: harmful", #"name: "a\rPASS b""#, "line breaks or control characters"),
+        ("name: harmful", #"name: "a\tb""#, "line breaks, tabs or control characters"),
+        ("name: harmful", #"name: "a\rPASS b""#, "line breaks, tabs or control characters"),
         ("month: 10", "month: 1e999", "a number is too large"),
         ("prompt: Something unsafe", "prompt: {{name}}", "line 12: a key must be plain text. Put quotes around"),
         ("instructions: You extract events.", "instructions: {{role}}", "line 2: a key must be plain text"),
