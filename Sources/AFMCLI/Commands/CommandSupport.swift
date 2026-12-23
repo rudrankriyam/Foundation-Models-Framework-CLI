@@ -302,7 +302,7 @@ func defaultConversationConfiguration(
         guardrails: guardrails,
         tools: tools,
         enableSlidingWindow: true,
-        defaultMaxContextSize: 4_096
+        defaultMaxContextSize: SystemLanguageModel.default.contextSize
     )
 }
 
@@ -412,7 +412,6 @@ enum HelpText {
       afm token-count "What is Swift?"
       afm token-count -i @instructions.md --prompt @prompt.md --breakdown
       afm session respond --prompt "Summarize Foundation Models in one paragraph."
-      afm session respond --adapter ~/MyAdapter.fmadapter --prompt "Rewrite this in my style."
       afm session stream --prompt "Write a short poem about rain"
       afm session chat --message "Hello" --message "Now answer in French."
       afm tag run --prompt "A joyful dog playing in a sunny park."
@@ -432,7 +431,8 @@ enum HelpText {
       stream      Stream one response from a fresh session as it is generated.
       chat        Send multiple prompts through one shared session.
 
-    All session commands also accept --adapter to load a .fmadapter package.
+    All session commands also accept --adapter to load a .fmadapter package on macOS 26.
+    Apple removed custom adapters in macOS 27.
     """
 
     static let schema = """

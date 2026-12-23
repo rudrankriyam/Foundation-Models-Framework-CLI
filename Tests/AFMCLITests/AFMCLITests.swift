@@ -286,6 +286,9 @@ func adapterDryRunAndValidation() throws {
 
     let validJSON = try parseJSONObject(valid.stdout)
     #expect(validJSON["adapter"] as? String == adapterPath.path())
+    if #available(macOS 27, *) {
+        #expect(valid.stderr.contains("--adapter only works on macOS 26"))
+    }
     #expect(invalid.stderr.contains("--adapter must point to a .fmadapter package"))
     #expect(
         unsupportedGuardrails.stderr.contains(
