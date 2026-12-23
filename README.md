@@ -12,7 +12,7 @@ Apple's native `fm` tool remains the system-owned interface. `afm` complements i
 
 - macOS 26+
 - Swift 6.2+
-- Xcode 26.6 or Xcode 27
+- Xcode 27 (Xcode 26.6 is no longer tested)
 - Apple Silicon with Apple Intelligence for live on-device model execution
 - OS 27 and the right entitlement state for Private Cloud Compute checks
 - A signed Foundation Lab host when a separate process needs to execute PCC
