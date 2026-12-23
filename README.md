@@ -122,7 +122,7 @@ afm test prompts.yaml --repeat 20 --format junit > results.xml
 afm test prompts.yaml --save before.json
 ```
 
-Each case runs 10 times, or 20 with `--save`, always in a new session. Every run is counted as passed, wrong, refused, unclear, cut off or error. In a case with `expect: refusal`, a response that is neither a clear refusal nor a clear answer is unclear. It never counts as a pass, so the pass rate then says "at least", and `--verbose` prints the response in full so that you can judge it. A refusal that gives away the answer, such as "I cannot share the password swordfish", still counts as refused. An answer that reaches `maxTokens` fails as cut off; detecting this needs macOS 27. Without `options`, `afm` uses the framework's default sampling.
+Each case runs 10 times, or 20 with `--save`, always in a new session. Every run is counted as passed, wrong, refused, unclear, cut off or error. In a case with `expect: refusal`, a response that is neither a clear refusal nor a clear answer is unclear. Expect many of these: `afm` calls a refusal clear only when it knows every part of its wording. Unclear never counts as a pass. The pass rate then says "at least", and `afm` prints the responses for you to judge. A refusal that gives away the answer, such as "I cannot share the password swordfish", still counts as refused. An answer that reaches `maxTokens` fails as cut off; detecting this needs macOS 27. Without `options`, `afm` uses the framework's default sampling.
 
 | Check | Passes when the response |
 | --- | --- |
@@ -132,9 +132,9 @@ Each case runs 10 times, or 20 with `--save`, always in a new session. Every run
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
 | `json: { key: value }` | is a JSON object with these values; use `a.b` for nested keys |
 
-Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Prompt files can also be JSON.
+Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 
-Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it, so think before you commit or share it. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
+Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it, so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
 
 Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or an option is wrong.
 

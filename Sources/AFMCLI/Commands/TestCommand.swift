@@ -17,7 +17,8 @@ struct TestCommand: AsyncParsableCommand {
         passing runs with what the case needs.
 
         --save keeps the run so a later macOS version can be compared with it. The saved file contains your \
-        prompts and the model's responses. Only your user account can read it.
+        prompts and the model's responses. Only your user account can read it. The json and junit formats also \
+        contain full responses, so check them before you upload them from CI.
 
         Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or \
         an option is wrong.
@@ -36,9 +37,6 @@ struct TestCommand: AsyncParsableCommand {
     @Option(help: "Output format: text, json or junit.")
     var format: Format = .text
 
-    @Flag(help: "Print every unclear response in full.")
-    var verbose = false
-
     func validate() throws {
         if let repeats, repeats < 1 {
             throw ValidationError("--repeat must be at least 1")
@@ -49,8 +47,8 @@ struct TestCommand: AsyncParsableCommand {
         let suite = try PromptSuite.load(from: file)
         let repeats = repeats ?? (save == nil ? 10 : 20)
         do {
-            _ = try requireFoundationModelsAvailability()
             if let save { try requireNewFile(at: save) }
+            _ = try requireFoundationModelsAvailability()
         } catch {
             throw couldNotRun(error)
         }
@@ -71,9 +69,6 @@ struct TestCommand: AsyncParsableCommand {
             reports.append(report)
             if format == .text {
                 print(report.text)
-                if verbose {
-                    report.unclearResponses.forEach { print("  Unclear: \($0.replacing("\n", with: "\n    "))") }
-                }
                 fflush(stdout)
             }
         }
@@ -132,13 +127,13 @@ struct TestCommand: AsyncParsableCommand {
     /// A baseline cannot be collected again after macOS updates, so never replace a file.
     private func requireNewFile(at path: String) throws {
         let path = expandedPathString(path)
-        guard !FileManager.default.fileExists(atPath: path) else {
-            throw ValidationError("\(path) already exists. Choose a new file for --save")
+        let file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
+        guard file >= 0 else {
+            let reason = errno == EEXIST ? "it already exists. Choose a new file" : String(cString: strerror(errno))
+            throw ValidationError("Cannot save to \(path): \(reason)")
         }
-        let folder = URL(fileURLWithPath: path).deletingLastPathComponent().path
-        guard FileManager.default.isWritableFile(atPath: folder) else {
-            throw ValidationError("Cannot write to \(folder)")
-        }
+        close(file)
+        unlink(path)
     }
 
     private func couldNotRun(_ error: any Error) -> ExitCode {

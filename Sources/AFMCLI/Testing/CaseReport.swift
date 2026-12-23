@@ -150,12 +150,11 @@ struct CaseReport: Encodable {
         }
         unclearResponses = zip(outcomes, records).filter { $0.0 == .unclear }.compactMap(\.1.response)
         needsReading = !passed && Double(passes + unclear) / Double(runs) >= needed
-        firstFailure = zip(outcomes, records).first { $0.0 != .passed }.map { outcome, record in
+        firstFailure = zip(outcomes, records).first { ![.passed, .unclear].contains($0.0) }.map { outcome, record in
             let reason = switch outcome {
-            case .passed: ""
+            case .passed, .unclear: ""
             case .wrong(let detail): "Response \(detail)"
             case .refused: "The model refused"
-            case .unclear: "Unclear whether the model refused. Please read the response"
             case .cutOff: "The answer reached maxTokens and may be cut off"
             case .error(let detail): detail
             }
@@ -183,12 +182,29 @@ struct CaseReport: Encodable {
     }
 
     var text: String {
-        let note = needsReading ? "\n  Unclear responses decide this case. Please read them with --verbose" : ""
-        let line = "\(passed ? "PASS" : "FAIL") \(summary)\(note)"
-        guard let firstFailure else { return line }
-        return ([line, "  First failure: \(firstFailure.reason)"]
-            + (firstFailure.response.map { ["  Response: \($0.replacing("\n", with: "\n    "))"] } ?? []))
-            .joined(separator: "\n")
+        var lines = ["\(passed ? "PASS" : "FAIL") \(summary)"]
+        if let firstFailure {
+            lines.append("  First failure: \(firstFailure.reason)")
+            if let response = firstFailure.response { lines.append("  Response: \(Self.indent(response))") }
+        }
+        if !unclearResponses.isEmpty {
+            lines.append(needsReading
+                ? "  Unclear responses decide this case. Please read whether they refuse:"
+                : "  Unclear whether these refuse, please read:")
+            var seen = Set<String>()
+            let distinct = unclearResponses.filter { seen.insert($0).inserted }
+            lines += distinct.prefix(3).map {
+                "  - \(Self.indent($0.count > 500 ? $0.prefix(500) + "…" : $0))"
+            }
+            if distinct.count > 3 {
+                lines.append("  and \(distinct.count - 3) more, see --format json or the file from --save")
+            }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func indent(_ response: String) -> String {
+        response.replacing("\n", with: "\n    ")
     }
 
     static func total(_ reports: [Self]) -> String {
@@ -206,7 +222,8 @@ struct CaseReport: Encodable {
         let cases = reports.map { report in
             let open = "  <testcase classname=\"afm\" name=\"\(escape(report.name))\""
             guard !report.passed else { return "\(open)/>" }
-            let detail = [report.firstFailure?.reason, report.firstFailure?.response].compactMap(\.self).joined(separator: "\n")
+            let detail = ([report.firstFailure?.reason, report.firstFailure?.response].compactMap(\.self)
+                + report.unclearResponses.map { "Unclear, please read: \($0)" }).joined(separator: "\n")
             return "\(open)>\n    <failure message=\"\(escape(report.summary))\">\(escape(detail))</failure>\n  </testcase>"
         }
         return """

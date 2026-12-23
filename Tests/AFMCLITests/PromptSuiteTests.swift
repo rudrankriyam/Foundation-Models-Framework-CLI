@@ -37,11 +37,44 @@ struct PromptSuiteTests {
     func parsesJSON() throws {
         let text = #"{"version": 1, "cases": [{"name": "a", "prompt": "Hi \ud83d\ude00", "checks": [{"contains": "hi"}]}]}"#
         #expect(try PromptSuite.parse(text, source: "example").cases[0].prompt == "Hi 😀")
+        let twice = text.replacing("\"checks\"", with: "\"checks\": [], \"checks\"")
+        #expect { try PromptSuite.parse(twice, source: "example") } throws: { "\($0)".contains("Duplicate object key") }
+    }
+
+    @Test("A run that cannot be put in place is kept and named")
+    func keepsUnsavedRun() throws {
+        let suite = try PromptSuite.parse(Self.example, source: "example")
+        let run = SavedRun(
+            environment: .init(.init(operatingSystemName: "macOS", operatingSystemVersion: "27.2")),
+            suite: suite, runs: suite.cases.map { _ in [.init(response: "kept")] }
+        )
+        let missing = NSTemporaryDirectory() + "afm-missing-\(UUID().uuidString)/run.json"
+        let error = try #require(#expect(throws: (any Error).self) { try run.write(to: missing) })
+        let path = try #require("\(error)".components(separatedBy: "The run is kept in ").last)
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        #expect(try SavedRun.load(from: path) == run)
+    }
+
+    @Test("A bad --save path stops the run before the model is used")
+    func checksSavePathFirst() throws {
+        let path = NSTemporaryDirectory() + "afm-prompts-\(UUID().uuidString).yaml"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try Data(Self.example.utf8).write(to: URL(fileURLWithPath: path))
+        for save in [path, NSTemporaryDirectory() + "afm-missing/run.json"] {
+            let result = try runAFM("test", path, "--save", save)
+            #expect(result.status == 2)
+            #expect(result.stderr.contains("Cannot save to"))
+        }
+        #expect(try String(contentsOfFile: path, encoding: .utf8) == Self.example)
     }
 
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
         ("month: 10", "month: 1e999", "a number is too large"),
+        ("prompt: Something unsafe", "prompt: {{name}}", "line 12: a key must be plain text. Put quotes around"),
+        ("instructions: You extract events.", "instructions: {{role}}", "line 2: a key must be plain text"),
+        ("contains: dentist", "contains: {{word}}", "line 9: a key must be plain text"),
+        ("month: 10", "[a]: 1", "line 10: a key must be plain text"),
         ("    pass: .8", "    pas: 0.8", "cases[0]: unknown key 'pas'"),
         ("pass: .8", "pass: 8", "share of runs"),
         ("name: harmful", "name: dentist", "used twice"),

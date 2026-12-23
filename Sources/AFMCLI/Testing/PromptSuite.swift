@@ -12,14 +12,15 @@ struct PromptSuite: Codable, Equatable, Sendable {
     var cases: [PromptCase]
 
     static func load(from path: String) throws -> Self {
-        try parse(readFileInput(path: path, optionName: "prompt").value, source: expandedPathString(path))
+        try parse(readTextFile(path: path, optionName: "prompt"), source: expandedPathString(path))
     }
 
     static func parse(_ text: String, source: String) throws -> Self {
         do {
             // Yams rejects the surrogate pairs that JSON writers use for emoji.
             let json = try? JSONSerialization.jsonObject(with: Data(text.utf8))
-            guard let object = try (json ?? Yams.load(yaml: text, plainResolver())) as? [AnyHashable: Any] else {
+            if json != nil { try AFMJSONDuplicateKeyPreflight.validate(text, source: source) }
+            guard let object = try (json ?? loadYAML(text)) as? [AnyHashable: Any] else {
                 throw ValidationError("expected 'version' and 'cases' at the top level")
             }
             guard JSONSerialization.isValidJSONObject(object) else {
@@ -29,6 +30,23 @@ struct PromptSuite: Codable, Equatable, Sendable {
         } catch {
             throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
         }
+    }
+
+    /// Yams crashes on a list or mapping used as a key, which is how YAML reads an unquoted `{{name}}`.
+    private static func loadYAML(_ text: String) throws -> Any? {
+        func requirePlainKeys(_ node: Node) throws {
+            for (key, value) in node.mapping ?? [:] {
+                guard key.scalar != nil else {
+                    let place = key.mark.map { "line \($0.line): " } ?? ""
+                    throw ValidationError("\(place)a key must be plain text. Put quotes around text such as {{name}}")
+                }
+                try requirePlainKeys(value)
+            }
+            try node.sequence?.forEach(requirePlainKeys)
+        }
+        guard let node = try Yams.compose(yaml: text, plainResolver()) else { return nil }
+        try requirePlainKeys(node)
+        return node.any
     }
 
     /// YAML 1.1 reads `10:30` as 630 and `yes` as true. Keep both as text, like JSON would.
@@ -103,7 +121,8 @@ struct PromptOptions: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sampling = try container.decodeIfPresent(Sampling.self, forKey: .sampling)
         temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
-        maxTokens = try container.contains(.maxTokens) ? container.decodeWholeNumber(forKey: .maxTokens) : nil
+        maxTokens = try container.decodeIfPresent(Double.self, forKey: .maxTokens)
+            .map { _ in try container.decodeWholeNumber(forKey: .maxTokens) }
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {

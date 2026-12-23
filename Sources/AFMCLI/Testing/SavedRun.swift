@@ -35,6 +35,7 @@ struct SavedRun: Codable, Equatable, Sendable {
     static func load(from path: String) throws -> Self {
         let text = try readFileInput(path: path, optionName: "saved run").value
         do {
+            try AFMJSONDuplicateKeyPreflight.validate(text, source: path)
             return try JSONDecoder().decode(Self.self, from: Data(text.utf8))
         } catch {
             throw ValidationError("Could not read saved run \(expandedPathString(path)): \(promptFileErrorDescription(error))")
@@ -42,19 +43,20 @@ struct SavedRun: Codable, Equatable, Sendable {
     }
 
     /// Saved runs hold prompts and responses, so only the owner may read them.
+    /// If the file cannot be put in place, the run stays in a temporary file, because it may be impossible to repeat.
     func write(to path: String) throws {
         let destination = URL(fileURLWithPath: expandedPathString(path))
-        let temporary = destination.deletingLastPathComponent()
-            .appending(path: ".afm-\(UUID().uuidString)")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard FileManager.default.createFile(
-            atPath: temporary.path,
-            contents: try encoder.encode(self),
-            attributes: [.posixPermissions: 0o600]
-        ), rename(temporary.path, destination.path) == 0 else {
-            try? FileManager.default.removeItem(at: temporary)
-            throw ValidationError("Could not write \(destination.path). Check that its folder exists and that you may write there")
+        let data = try encoder.encode(self)
+        let temporary = [destination.deletingLastPathComponent(), FileManager.default.temporaryDirectory]
+            .map { $0.appending(path: ".afm-\(UUID().uuidString)") }
+            .first {
+                FileManager.default.createFile(atPath: $0.path, contents: data, attributes: [.posixPermissions: 0o600])
+            }
+        guard let temporary else { throw ValidationError("Could not write \(destination.path)") }
+        guard rename(temporary.path, destination.path) == 0 else {
+            throw ValidationError("Could not write \(destination.path). The run is kept in \(temporary.path)")
         }
     }
 }

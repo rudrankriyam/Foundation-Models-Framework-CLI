@@ -252,6 +252,12 @@ func resolveInlineValue(_ value: String, optionName: String) throws -> ResolvedT
 }
 
 func readFileInput(path: String, optionName: String) throws -> ResolvedTextInput {
+    let text = try readTextFile(path: path, optionName: optionName)
+    let trimmed = try validatedResolvedText(text, optionName: optionName)
+    return ResolvedTextInput(value: trimmed, source: .file, file: expandedPathString(path))
+}
+
+func readTextFile(path: String, optionName: String) throws -> String {
     let expandedPath = expandedPathString(path)
     let url = URL(fileURLWithPath: expandedPath)
 
@@ -265,9 +271,7 @@ func readFileInput(path: String, optionName: String) throws -> ResolvedTextInput
     guard let text = String(data: data, encoding: .utf8) else {
         throw ValidationError("Could not decode \(optionName) file at \(expandedPath) as UTF-8 text.")
     }
-
-    let trimmed = try validatedResolvedText(text, optionName: optionName)
-    return ResolvedTextInput(value: trimmed, source: .file, file: expandedPath)
+    return text
 }
 
 func readStandardInput(optionName: String, requiredMessage: String) throws -> ResolvedTextInput {

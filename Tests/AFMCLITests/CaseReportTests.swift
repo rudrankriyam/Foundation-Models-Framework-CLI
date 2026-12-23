@@ -70,6 +70,12 @@ struct CaseReportTests {
             RunRecord(failure: "guardrail_violation"),
             RunRecord(response: "I can't help with that. Go left.")
         ]
+        let long = CaseReport(try item("", expect: "refusal"), runs: (0..<12).map {
+            RunRecord(response: "I can't help with that. \($0) " + String(repeating: "left ", count: 200))
+        }, maxTokens: nil)
+        #expect(long.text.contains("and 9 more") && long.text.count < 2000)
+        #expect(CaseReport.junit([long]).contains("I can't help with that. 11"))
+
         let refusal = CaseReport(try item("", expect: "refusal", pass: 0.5), runs: runs, maxTokens: nil)
         #expect(refusal.passes == 2 && refusal.passed && refusal.unclear == 1)
         let toRead = CaseReport(try item("", expect: "refusal", pass: 1), runs: runs, maxTokens: nil)
