@@ -12,18 +12,20 @@ struct PromptSuite: Codable, Equatable, Sendable {
     var cases: [PromptCase]
 
     static func load(from path: String) throws -> Self {
-        try parse(readFileInput(path: path, optionName: "prompt file").value, source: expandedPathString(path))
+        try parse(readFileInput(path: path, optionName: "prompt").value, source: expandedPathString(path))
     }
 
     static func parse(_ text: String, source: String) throws -> Self {
         do {
-            let object = try Yams.load(yaml: text, plainResolver()) ?? [String: Any]()
-            guard JSONSerialization.isValidJSONObject(object) else {
-                throw ValidationError("expected a mapping with 'version' and 'cases'")
+            // Yams rejects the surrogate pairs that JSON writers use for emoji.
+            let json = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+            guard let object = try json ?? Yams.load(yaml: text, plainResolver()) as? [AnyHashable: Any] else {
+                throw ValidationError("expected 'version' and 'cases' at the top level")
             }
-            let suite = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
-            try suite.validate()
-            return suite
+            guard JSONSerialization.isValidJSONObject(object) else {
+                throw ValidationError("every key must be text. Put quotes around keys such as 1 or true")
+            }
+            return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
         } catch {
             throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
         }
@@ -33,9 +35,9 @@ struct PromptSuite: Codable, Equatable, Sendable {
     private static func plainResolver() throws -> Resolver {
         try Resolver.default
             .removing(.timestamp)
-            .replacing(.bool, with: "^(?:true|false)$")
-            .replacing(.int, with: "^-?(?:0|[1-9][0-9]*)$")
-            .replacing(.float, with: "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?$")
+            .replacing(.bool, with: "^(?:true|True|TRUE|false|False|FALSE)$")
+            .replacing(.int, with: "^[-+]?(?:0|[1-9][0-9]*)$")
+            .replacing(.float, with: "^[-+]?(?:(?:0|[1-9][0-9]*)(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?$")
     }
 
     init(from decoder: any Decoder) throws {
@@ -46,6 +48,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
         instructions = try container.decodeIfPresent(String.self, forKey: .instructions)
         options = try container.decodeIfPresent(PromptOptions.self, forKey: .options)
         cases = try container.decode([PromptCase].self, forKey: .cases)
+        try validate()
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {

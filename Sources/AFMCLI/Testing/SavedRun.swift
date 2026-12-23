@@ -1,20 +1,19 @@
 import ArgumentParser
 import Foundation
 import FoundationModelEvaluation
-import FoundationModelsKit
 
 struct SavedRun: Codable, Equatable, Sendable {
     static let currentVersion = 1
 
     let version: Int
-    let fingerprint: FoundationModelRuntimeFingerprint
+    let environment: RunEnvironment
     let suite: PromptSuite
     /// One list per case in `suite`, holding one record per repeat.
     let runs: [[RunRecord]]
 
-    init(fingerprint: FoundationModelRuntimeFingerprint, suite: PromptSuite, runs: [[RunRecord]]) {
+    init(environment: RunEnvironment, suite: PromptSuite, runs: [[RunRecord]]) {
         version = Self.currentVersion
-        self.fingerprint = fingerprint
+        self.environment = environment
         self.suite = suite
         self.runs = runs
     }
@@ -23,7 +22,7 @@ struct SavedRun: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         version = try container.decode(Int.self, forKey: .version)
         try requireVersion(version, supported: Self.currentVersion, of: "Saved run")
-        fingerprint = try container.decode(FoundationModelRuntimeFingerprint.self, forKey: .fingerprint)
+        environment = try container.decode(RunEnvironment.self, forKey: .environment)
         suite = try container.decode(PromptSuite.self, forKey: .suite)
         runs = try container.decode([[RunRecord]].self, forKey: .runs)
         guard runs.count == suite.cases.count, let repeats = runs.first?.count, repeats > 0,
@@ -33,11 +32,11 @@ struct SavedRun: Codable, Equatable, Sendable {
     }
 
     static func load(from path: String) throws -> Self {
-        let path = expandedPathString(path)
+        let text = try readFileInput(path: path, optionName: "saved run").value
         do {
-            return try JSONDecoder().decode(Self.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
+            return try JSONDecoder().decode(Self.self, from: Data(text.utf8))
         } catch {
-            throw ValidationError("Could not read saved run \(path): \(promptFileErrorDescription(error))")
+            throw ValidationError("Could not read saved run \(expandedPathString(path)): \(promptFileErrorDescription(error))")
         }
     }
 
@@ -59,9 +58,29 @@ struct SavedRun: Codable, Equatable, Sendable {
     }
 }
 
+/// afm's own copy of these fields, so that a saved run stays readable when the Kit's types change.
+struct RunEnvironment: Codable, Equatable, Sendable {
+    var operatingSystem: String
+    var operatingSystemBuild: String?
+    var device: String?
+    var modelVariant: String?
+    var contextSize: Int?
+    var locale: String
+
+    init(_ fingerprint: FoundationModelRuntimeFingerprint) {
+        operatingSystem = "\(fingerprint.operatingSystemName) \(fingerprint.operatingSystemVersion)"
+        operatingSystemBuild = fingerprint.operatingSystemBuild
+        device = fingerprint.deviceModelIdentifier
+        modelVariant = fingerprint.modelVariant
+        contextSize = fingerprint.contextSize
+        locale = fingerprint.localeIdentifier
+    }
+}
+
 struct RunRecord: Codable, Equatable, Sendable {
     var response: String?
-    var failure: FoundationModelErrorProjection.Category?
+    /// The Kit's error category as text. A later category must not make this file unreadable.
+    var failure: String?
     var failureDetail: String?
     var inputTokens: Int?
     var outputTokens: Int?

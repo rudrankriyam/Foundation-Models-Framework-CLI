@@ -2,7 +2,9 @@ import Foundation
 
 enum DriftStatistics {
     /// Two-sided Fisher exact test: how often chance alone gives a split at least this uneven.
+    /// Impossible counts, such as 3 of 2, are no evidence of a change and return 1.
     static func fisherExact(_ first: Int, of firstTotal: Int, _ second: Int, of secondTotal: Int) -> Double {
+        guard 0 <= first, first <= firstTotal, 0 <= second, second <= secondTotal else { return 1 }
         let successes = first + second
         let total = firstTotal + secondTotal
         func logChoose(_ count: Int, _ chosen: Int) -> Double {
