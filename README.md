@@ -17,7 +17,7 @@ Version 0.2.0 is the last `afm` release with a server.
 
 - macOS 26+
 - Swift 6.2+
-- Xcode 26.6 or Xcode 27
+- Xcode 27 (Xcode 26.6 is no longer tested)
 - Apple Silicon with Apple Intelligence for live on-device model execution
 - OS 27 and the right entitlement state for Private Cloud Compute checks
 

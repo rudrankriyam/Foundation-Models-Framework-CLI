@@ -41,7 +41,7 @@ jobs:
           rm -rf .build-release
           swift build -c release --arch arm64 --arch x86_64 --product afm --scratch-path .build-release
           mkdir -p build
-          cp .build-release/apple/Products/Release/afm build/afm_dev_macOS_universal
+          cp "$(swift build -c release --arch arm64 --arch x86_64 --product afm --scratch-path .build-release --show-bin-path)/afm" build/afm_dev_macOS_universal
           shasum -a 256 build/afm_dev_macOS_universal > build/afm_dev_checksums.txt
 
       - name: Upload build artifacts
