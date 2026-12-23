@@ -135,6 +135,8 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
 | `json: { key: value }` | is only a JSON object, plain or in a code block, with these values; use `a.b` for nested keys. A sentence before it fails the check |
 
+`contains` knows no grammar: attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, `1,5` and `1.5` are different numbers, and `250,123` matches as one number and as a list of two.
+
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 
 Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it, so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.

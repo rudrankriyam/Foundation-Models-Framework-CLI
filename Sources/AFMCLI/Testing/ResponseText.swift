@@ -4,13 +4,20 @@ import Foundation
 /// spellings of the same time or date do not decide a result.
 enum ResponseText {
     static func contains(_ phrase: String, in text: String) -> Bool {
-        // These scripts do not put spaces between words.
-        if phrase.contains(/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/) {
-            return text.localizedCaseInsensitiveContains(phrase)
-        }
+        // Words in these scripts have no spaces between them, or carry endings.
+        let isUnspaced = phrase.contains(
+            /[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/
+        )
         let expected = tokens(phrase)
-        guard !expected.isEmpty, !hasSymbols(phrase) else { return containsLiteral(phrase, in: text) }
-        let actual = tokens(text)
+        return [true, false].contains { joiningLists in
+            if isUnspaced || expected.isEmpty || hasSymbols(phrase) {
+                return containsLiteral(phrase, in: joinThousands(text, joiningLists: joiningLists), wholeWords: !isUnspaced)
+            }
+            return containsWords(expected, in: tokens(text, joiningLists: joiningLists))
+        }
+    }
+
+    private static func containsWords(_ expected: [String], in actual: [String]) -> Bool {
         guard actual.count >= expected.count else { return false }
         return (0...(actual.count - expected.count)).contains { start in
             zip(actual[start...], expected).allSatisfy(isSameWord)
@@ -36,26 +43,35 @@ enum ResponseText {
     }
 
     /// Finds the exact text, but not `$20` in `$200` or `5%` in `1.5%`.
-    private static func containsLiteral(_ phrase: String, in text: String) -> Bool {
+    private static func containsLiteral(_ phrase: String, in text: String, wholeWords: Bool) -> Bool {
         let phrase = joinThousands(phrase.trimmingCharacters(in: .whitespacesAndNewlines))
         guard let first = phrase.first, let last = phrase.last else { return false }
-        let start = first.isLetter || first.isNumber ? "(?<![\\p{L}\\p{N}])(?<!\\d[.,])" : ""
-        let end = last.isLetter || last.isNumber
-            ? "(?![\\p{L}\\p{N}])(?![.,]\\d)" : "(?!\(NSRegularExpression.escapedPattern(for: String(last))))"
-        return joinThousands(text).range(
+        let letter = wholeWords ? "\\p{L}" : ""
+        let start = first.isNumber || (wholeWords && first.isLetter) ? "(?<![\(letter)\\p{N}])(?<!\\d[.,])" : ""
+        let end = if last.isNumber || (wholeWords && last.isLetter) {
+            "(?![\(letter)\\p{N}])(?![.,]\\d)"
+        } else {
+            wholeWords ? "(?!\(NSRegularExpression.escapedPattern(for: String(last))))" : ""
+        }
+        return text.range(
             of: start + NSRegularExpression.escapedPattern(for: phrase) + end,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
 
-    private static func joinThousands(_ text: String) -> String {
-        text.replacing(/\b\d{1,3}(?:,\d{3})+\b/) { $0.output.filter { $0 != "," } }
+    /// Reads `1,000`, `1.000` and `1 000` as 1000. `101,102` can also be a list, so callers try both readings.
+    private static func joinThousands(_ text: String, joiningLists: Bool = true) -> String {
+        text.replacing(/(^|[^\d.,])(\d{1,3}([.,\u{A0}\u{202F} ])\d{3}(?:\3\d{3})*)(?![.,]?\d)/) { match in
+            let groups = match.2.split { !$0.isNumber }.map(String.init)
+            let mayBeList = !groups.dropFirst().contains("000") && (match.3 == " " || groups[0].count == 3)
+            return match.1 + groups.joined(separator: mayBeList && !joiningLists ? " " : "")
+        }
     }
 
-    private static func tokens(_ text: String) -> [String] {
+    private static func tokens(_ text: String, joiningLists: Bool = true) -> [String] {
         let months =
             "january|february|march|april|may|june|july|august|september|october|november|december"
-        var value = joinThousands(fold(text))
+        var value = joinThousands(fold(text), joiningLists: joiningLists)
         // A hyphen after a letter or digit joins or separates. Any other one before a digit is a minus.
         value.replace(/([\p{L}\p{N}])-(?=\d)/) { "\($0.1) " }
         value.replace(/\b0?(\d{1,2})(?::00)?\s?([ap])\.?\s?m\b\.?/) { "\($0.1)\($0.2)m" }
@@ -68,10 +84,7 @@ enum ResponseText {
             of: "\\b(\\d{1,2})(?: of)? (\(months))\\b", with: "$2 $1", options: .regularExpression)
         value = value.replacingOccurrences(
             of: "\\b(\(months)) 0(\\d)\\b", with: "$1 $2", options: .regularExpression)
-        return value.matches(of: /-?\d+(?:[.,:]\d+)*[a-z]*|[\p{L}\p{N}]+(?:'[\p{L}]+)*[+#]*/).map { match in
-            let word = String(match.0)
-            return word.hasSuffix("'s") ? String(word.dropLast(2)) : word
-        }
+        return value.matches(of: /-?\d+(?:[.,:]\d+)*[a-z]*|\p{Latin}[\p{Latin}\d]*[+#]*|[[\p{L}\p{M}]--\p{Latin}]+/).map { String($0.0) }
     }
 
     private static func fold(_ text: String) -> String {
@@ -83,6 +96,7 @@ enum ResponseText {
             .replacing(/\bcan't\b|\bcannot\b/, with: "can not")
             .replacing(/\bwon't\b/, with: "will not")
             .replacing("n't", with: " not")
+            .replacing(/'s\b/, with: "")
     }
 
     private static func isSameWord(_ first: String, _ second: String) -> Bool {
