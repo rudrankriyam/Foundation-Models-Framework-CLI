@@ -147,6 +147,20 @@ struct PromptSuiteTests {
         }
     }
 
+    @Test("Three timeouts in a row stop the test, two do not")
+    func stopsWhenModelIsStuck() async throws {
+        let suite = try PromptSuite.parse(Self.example, source: "example")
+        let command = try TestCommand.parse(["prompts.yaml"])
+        var answers = 0
+        let (runs, reports) = await command.runCases(of: suite, repeats: 4, format: .json) { _ in
+            answers += 1
+            return [1, 2, 4, 5, 6].contains(answers) ? RunRecord(failure: "timeout") : RunRecord(response: "Dentist")
+        }
+        #expect(answers == 6)
+        #expect(runs.map(\.count) == [4, 2])
+        #expect(reports.count == 1)
+    }
+
     @Test("Fisher and Holm match reference values")
     func statistics() {
         func pValue(_ second: Int, of total: Int) -> Double {

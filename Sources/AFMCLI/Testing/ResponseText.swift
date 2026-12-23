@@ -10,12 +10,13 @@ enum ResponseText {
     }
 
     static func contains(_ phrase: String, in text: String) -> Bool {
-        containsPhrase(phrase, in: text) || containsPhrase(joinUnits(phrase), in: joinUnits(text))
+        let marked = markUnits(phrase)
+        return containsPhrase(phrase, in: text) || (marked != phrase && containsPhrase(marked, in: markUnits(text)))
     }
 
-    /// Only these units, in this spelling: `3 a day` and `iPhone 3 G` are not one word.
-    private static func joinUnits(_ text: String) -> String {
-        text.replacing(/(\d)[ \u{A0}\u{202F}](%|°[CF]?|€|(?:kg|g|mg|km|m|cm|mm|l|L|ml|h|min|s|ms|kB|KB|MB|GB|TB|Hz|MHz|GHz|W|kW|kWh|V)\b)/) { "\($0.1)\($0.2)" }
+    /// Makes `5 kg` and `5kg` the same word. One-letter units are left out: `5G`, `10s` and `5M` are not units.
+    private static func markUnits(_ text: String) -> String {
+        text.replacing(/(\d)[ \u{A0}\u{202F}]?(%|°[CF]?|€|(?:kg|mg|km|cm|mm|ml|min|ms|kB|KB|MB|GB|TB|Hz|MHz|GHz|kW|kWh)\b)/) { "\($0.1)unit\($0.2)" }
     }
 
     private static func containsPhrase(_ phrase: String, in text: String) -> Bool {

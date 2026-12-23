@@ -59,30 +59,41 @@ struct SavedRun: Codable, Equatable, Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(self)
         do {
-            let file = try Self.createNewFile(at: destination.path)
-            do {
-                try file.write(contentsOf: data)
-                try file.close()
-            } catch {
-                unlink(destination.path)
-                throw error
+            let partial = destination.deletingLastPathComponent().appending(path: ".afm-\(UUID().uuidString)").path
+            defer { unlink(partial) }
+            try Self.writeNewFile(data, at: partial)
+            if renamex_np(partial, destination.path, UInt32(RENAME_EXCL)) != 0 {
+                // Some network disks cannot rename without replacing.
+                guard errno == ENOTSUP else { throw Self.cannotSave(to: destination.path) }
+                try Self.writeNewFile(data, at: destination.path)
             }
         } catch {
-            let temporary = FileManager.default.temporaryDirectory.appending(path: "afm-\(UUID().uuidString).json")
-            guard let file = try? Self.createNewFile(at: temporary.path), (try? file.write(contentsOf: data)) != nil else {
-                throw error
-            }
-            throw ValidationError("\(promptFileErrorDescription(error)). The run is kept in \(temporary.path)")
+            let temporary = FileManager.default.temporaryDirectory.appending(path: "afm-\(UUID().uuidString).json").path
+            guard (try? Self.writeNewFile(data, at: temporary)) != nil else { throw error }
+            throw ValidationError("\(promptFileErrorDescription(error)). The run is kept in \(temporary)")
         }
     }
 
-    /// Never replaces a file. Works on disks without hard links, too.
+    private static func writeNewFile(_ data: Data, at path: String) throws {
+        let file = try createNewFile(at: path)
+        do {
+            try file.write(contentsOf: data)
+            try file.close()
+        } catch {
+            unlink(path)
+            throw error
+        }
+    }
+
+    private static func cannotSave(to path: String) -> ValidationError {
+        let reason = errno == EEXIST ? "it already exists. Choose a new file" : String(cString: strerror(errno))
+        return ValidationError("Cannot save to \(path): \(reason)")
+    }
+
+    /// Never replaces a file.
     static func createNewFile(at path: String) throws -> FileHandle {
         let file = open(path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
-        guard file >= 0 else {
-            let reason = errno == EEXIST ? "it already exists. Choose a new file" : String(cString: strerror(errno))
-            throw ValidationError("Cannot save to \(path): \(reason)")
-        }
+        guard file >= 0 else { throw cannotSave(to: path) }
         return FileHandle(fileDescriptor: file, closeOnDealloc: true)
     }
 }

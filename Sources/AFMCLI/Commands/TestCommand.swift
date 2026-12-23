@@ -31,7 +31,7 @@ struct TestCommand: AsyncParsableCommand {
         contain full responses, so check them before you upload them from CI. Ctrl-C saves the runs that finished.
 
         Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or \
-        an option is wrong, 130 stopped with Ctrl-C.
+        an option is wrong. Ctrl-C ends it by the signal, which a shell shows as 130.
         """
     )
 
@@ -44,7 +44,7 @@ struct TestCommand: AsyncParsableCommand {
     @Option(help: "Write the prompts and responses to a new file.")
     var save: String?
 
-    @Option(help: "Seconds to wait for one answer. A longer one counts as an error. Default: 120.")
+    @Option(help: "Seconds to wait for one answer. A longer one counts as an error, and three in a row stop the test. Default: 120.")
     var timeout = 120
 
     @Option(help: "Output format: text, json or junit. Default: text. --output json works too.")
@@ -97,7 +97,9 @@ struct TestCommand: AsyncParsableCommand {
             print("Running \(plan)" + (options.verbose ? " on \(environment.summary)" : ""))
             fflush(stdout)
         }
-        let test = Task { await runCases(of: suite, repeats: repeats, format: format) }
+        let test = Task {
+            await runCases(of: suite, repeats: repeats, format: format) { await respondInTime(to: $0, in: suite) }
+        }
         let interrupt = cancelOnInterrupt(test)
         let (runs, reports) = await test.value
         interrupt?.cancel()
@@ -106,13 +108,26 @@ struct TestCommand: AsyncParsableCommand {
         if let note = result.note { fputs("\(note)\n", stderr) }
         guard complete else {
             let finished = runs.joined().count
+            var failure = ExitCode(2)
+            if !test.isCancelled {
+                fputs("The last \(Self.timeoutLimit) answers took longer than \(timeout) seconds each.\n", stderr)
+            }
             if let save, finished > 0 {
-                do { try result.write(to: save) } catch { throw couldNotRun(error) }
-                fputs("Stopped. \(finished) finished runs are saved in \(save).\n", stderr)
+                do {
+                    try result.write(to: save)
+                    fputs("Stopped. \(finished) runs are saved in \(save).\n", stderr)
+                } catch {
+                    failure = couldNotRun(error)
+                }
             } else {
                 fputs("Stopped. Nothing was saved.\n", stderr)
             }
-            throw ExitCode(130)
+            if test.isCancelled {
+                // Ending by the signal also stops a shell script that runs afm.
+                signal(SIGINT, SIG_DFL)
+                raise(SIGINT)
+            }
+            throw failure
         }
 
         let passed = reports.allSatisfy(\.passed)
@@ -138,18 +153,25 @@ struct TestCommand: AsyncParsableCommand {
         if !passed { throw ExitCode(1) }
     }
 
+    /// So many in a row mean that the model is stuck.
+    private static let timeoutLimit = 3
+
     /// Every case has a list of runs, but only finished cases have a report.
-    private func runCases(of suite: PromptSuite, repeats: Int, format: Format) async -> ([[RunRecord]], [CaseReport]) {
+    func runCases(
+        of suite: PromptSuite, repeats: Int, format: Format, answer: (String) async -> RunRecord?
+    ) async -> ([[RunRecord]], [CaseReport]) {
+        var timeouts = 0
         var runs = Array(repeating: [RunRecord](), count: suite.cases.count)
         var reports: [CaseReport] = []
         for (position, item) in suite.cases.enumerated() {
             for index in 1...repeats {
                 showProgress(of: item.name, run: index, of: repeats)
-                guard let record = await respondInTime(to: item.prompt, in: suite), !Task.isCancelled else {
+                guard timeouts < Self.timeoutLimit, let record = await answer(item.prompt), !Task.isCancelled else {
                     clearProgress()
                     return (runs, reports)
                 }
                 runs[position].append(record)
+                timeouts = record.failure == "timeout" ? timeouts + 1 : 0
             }
             clearProgress()
             let report = CaseReport(item, runs: runs[position], maxTokens: suite.options?.maxTokens)
@@ -162,15 +184,12 @@ struct TestCommand: AsyncParsableCommand {
         return (runs, reports)
     }
 
-    /// The first Ctrl-C stops the test, a second one ends the process. A background job keeps ignoring Ctrl-C.
+    /// Ctrl-C stays ignored afterwards, so it cannot cut off the saved file. A background job ignores it from the start.
     private func cancelOnInterrupt(_ test: Task<([[RunRecord]], [CaseReport]), Never>) -> (any DispatchSourceSignal)? {
         let previous = signal(SIGINT, SIG_IGN)
         if unsafeBitCast(previous, to: Int.self) == unsafeBitCast(SIG_IGN, to: Int.self) { return nil }
         let source = DispatchSource.makeSignalSource(signal: SIGINT, queue: .global())
-        source.setEventHandler {
-            signal(SIGINT, SIG_DFL)
-            test.cancel()
-        }
+        source.setEventHandler { test.cancel() }
         source.resume()
         return source
     }
