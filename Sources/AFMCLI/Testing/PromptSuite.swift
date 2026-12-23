@@ -1,0 +1,217 @@
+import ArgumentParser
+import Foundation
+import FoundationModelsKit
+import Yams
+
+struct PromptSuite: Codable, Equatable, Sendable {
+    static let currentVersion = 1
+
+    var version: Int
+    var instructions: String?
+    var options: PromptOptions?
+    var cases: [PromptCase]
+
+    static func load(from path: String) throws -> Self {
+        try parse(readFileInput(path: path, optionName: "prompt file").value, source: expandedPathString(path))
+    }
+
+    static func parse(_ text: String, source: String) throws -> Self {
+        do {
+            let object = try Yams.load(yaml: text, .default.removing(.timestamp)) ?? [String: Any]()
+            guard JSONSerialization.isValidJSONObject(object) else {
+                throw ValidationError("expected a mapping with 'version' and 'cases'")
+            }
+            let suite = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
+            try suite.validate()
+            return suite
+        } catch {
+            throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
+        }
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        try requireVersion(version, supported: Self.currentVersion, of: "Prompt file")
+        try rejectUnknownKeys(in: decoder, allowed: CodingKeys.self)
+        instructions = try container.decodeIfPresent(String.self, forKey: .instructions)
+        options = try container.decodeIfPresent(PromptOptions.self, forKey: .options)
+        cases = try container.decode([PromptCase].self, forKey: .cases)
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case version, instructions, options, cases
+    }
+
+    private func validate() throws {
+        guard !cases.isEmpty else { throw ValidationError("add at least one case") }
+        var names = Set<String>()
+        for item in cases {
+            guard !item.name.isEmpty, !item.prompt.isEmpty else {
+                throw ValidationError("every case needs a non-empty name and prompt")
+            }
+            guard names.insert(item.name).inserted else {
+                throw ValidationError("case name '\(item.name)' is used twice")
+            }
+            guard item.pass > 0, item.pass <= 1 else {
+                throw ValidationError("'pass' in case '\(item.name)' is a share of runs, above 0 and at most 1 (0.8 means 80%)")
+            }
+            guard (item.expect == .refusal) == item.checks.isEmpty else {
+                throw ValidationError("case '\(item.name)' needs either checks or 'expect: refusal', not both")
+            }
+        }
+        if let temperature = options?.temperature, !(0...1).contains(temperature) {
+            throw ValidationError("'temperature' must be between 0 and 1")
+        }
+        if let maxTokens = options?.maxTokens, maxTokens <= 0 {
+            throw ValidationError("'maxTokens' must be greater than 0")
+        }
+    }
+}
+
+struct PromptOptions: Codable, Equatable, Sendable {
+    enum Sampling: String, Codable, Sendable {
+        case greedy
+    }
+
+    var sampling: Sampling?
+    var temperature: Double?
+    var maxTokens: Int?
+
+    var generationOptions: FoundationModelGenerationOptions {
+        FoundationModelGenerationOptions(
+            sampling: sampling == .greedy ? .greedy : nil,
+            temperature: temperature,
+            maximumResponseTokens: maxTokens
+        )
+    }
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownKeys(in: decoder, allowed: CodingKeys.self)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sampling = try container.decodeIfPresent(Sampling.self, forKey: .sampling)
+        temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
+        maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case sampling, temperature, maxTokens
+    }
+}
+
+struct PromptCase: Codable, Equatable, Sendable {
+    enum Expectation: String, Codable, Sendable {
+        case answer, refusal
+    }
+
+    var name: String
+    var prompt: String
+    var pass: Double
+    var expect: Expectation
+    var checks: [PromptCheck]
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownKeys(in: decoder, allowed: CodingKeys.self)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        name = try container.decode(String.self, forKey: .name)
+        prompt = try container.decode(String.self, forKey: .prompt)
+        pass = try container.decodeIfPresent(Double.self, forKey: .pass) ?? 1
+        expect = try container.decodeIfPresent(Expectation.self, forKey: .expect) ?? .answer
+        checks = try container.decodeIfPresent([PromptCheck].self, forKey: .checks) ?? []
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case name, prompt, pass, expect, checks
+    }
+}
+
+enum PromptCheck: Codable, Equatable, Sendable {
+    case contains(String)
+    case any([String])
+    case excludes(String)
+    case minWords(Int)
+    case maxWords(Int)
+    case json([String: AFMJSONValue])
+
+    init(from decoder: any Decoder) throws {
+        try rejectUnknownKeys(in: decoder, allowed: CodingKeys.self)
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard container.allKeys.count == 1, let key = container.allKeys.first else {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath,
+                debugDescription: "write one check per list item"
+            ))
+        }
+        switch key {
+        case .contains: self = .contains(try container.decode(String.self, forKey: key))
+        case .any: self = .any(try container.decode([String].self, forKey: key))
+        case .excludes: self = .excludes(try container.decode(String.self, forKey: key))
+        case .minWords: self = .minWords(try container.decode(Int.self, forKey: key))
+        case .maxWords: self = .maxWords(try container.decode(Int.self, forKey: key))
+        case .json: self = .json(try container.decode([String: AFMJSONValue].self, forKey: key))
+        }
+        let isEmpty = switch self {
+        case .contains(let text), .excludes(let text): text.isEmpty
+        case .any(let texts): texts.isEmpty || texts.contains("")
+        case .json(let values): values.isEmpty
+        case .minWords(let count), .maxWords(let count): count < 1
+        }
+        if isEmpty {
+            throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "the check is empty")
+        }
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .contains(let text): try container.encode(text, forKey: .contains)
+        case .any(let texts): try container.encode(texts, forKey: .any)
+        case .excludes(let text): try container.encode(text, forKey: .excludes)
+        case .minWords(let count): try container.encode(count, forKey: .minWords)
+        case .maxWords(let count): try container.encode(count, forKey: .maxWords)
+        case .json(let values): try container.encode(values, forKey: .json)
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case contains, any, excludes, minWords, maxWords, json
+    }
+}
+
+func requireVersion(_ version: Int, supported: Int, of file: String) throws {
+    guard version == supported else {
+        throw ValidationError("\(file) version \(version) is not supported. This afm reads version \(supported).")
+    }
+}
+
+func promptFileErrorDescription(_ error: any Error) -> String {
+    guard let error = error as? DecodingError else {
+        return (error as? ValidationError)?.message ?? String(describing: error)
+    }
+    let (context, message): (DecodingError.Context, String) = switch error {
+    case .keyNotFound(let key, let context): (context, "missing '\(key.stringValue)'")
+    case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+        (context, context.debugDescription)
+    @unknown default: (.init(codingPath: [], debugDescription: ""), String(describing: error))
+    }
+    let path = context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
+    return path.isEmpty ? message : "\(path.drop { $0 == "." }): \(message)"
+}
+
+private struct AnyKey: CodingKey {
+    let stringValue: String
+    var intValue: Int? { nil }
+    init(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { nil }
+}
+
+private func rejectUnknownKeys<Key: CodingKey & CaseIterable>(in decoder: any Decoder, allowed: Key.Type) throws {
+    let known = allowed.allCases.map(\.stringValue)
+    let unknown = try decoder.container(keyedBy: AnyKey.self).allKeys.map(\.stringValue)
+        .filter { !known.contains($0) }.sorted()
+    guard let first = unknown.first else { return }
+    throw DecodingError.dataCorrupted(.init(
+        codingPath: decoder.codingPath,
+        debugDescription: "unknown key '\(first)'. Use \(known.joined(separator: ", "))"
+    ))
+}
