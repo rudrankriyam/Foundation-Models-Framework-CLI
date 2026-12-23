@@ -26,7 +26,8 @@ struct SavedRun: Codable, Equatable, Sendable {
         suite = try container.decode(PromptSuite.self, forKey: .suite)
         runs = try container.decode([[RunRecord]].self, forKey: .runs)
         guard runs.count == suite.cases.count, let repeats = runs.first?.count, repeats > 0,
-              runs.allSatisfy({ $0.count == repeats }) else {
+              runs.allSatisfy({ $0.count == repeats }),
+              runs.joined().allSatisfy({ ($0.response == nil) != ($0.failure == nil) }) else {
             throw ValidationError("the saved run is incomplete")
         }
     }
@@ -44,7 +45,7 @@ struct SavedRun: Codable, Equatable, Sendable {
     func write(to path: String) throws {
         let destination = URL(fileURLWithPath: expandedPathString(path))
         let temporary = destination.deletingLastPathComponent()
-            .appending(path: ".\(destination.lastPathComponent).\(UUID().uuidString)")
+            .appending(path: ".afm-\(UUID().uuidString)")
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         guard FileManager.default.createFile(
@@ -53,7 +54,7 @@ struct SavedRun: Codable, Equatable, Sendable {
             attributes: [.posixPermissions: 0o600]
         ), rename(temporary.path, destination.path) == 0 else {
             try? FileManager.default.removeItem(at: temporary)
-            throw AFMRuntimeError.fileWriteFailed(destination.path)
+            throw ValidationError("Could not write \(destination.path). Check that its folder exists and that you may write there")
         }
     }
 }

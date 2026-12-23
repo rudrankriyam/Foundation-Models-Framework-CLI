@@ -12,7 +12,7 @@ struct PromptSuiteTests {
     cases:
       - name: dentist
         prompt: Dentist, 4 October, 10am
-        pass: 0.8
+        pass: .8
         checks:
           - contains: dentist
           - json: { month: 10, code: "10", day: 2026-10-04, start: 10:30, sure: yes, allDay: False, change: +5, share: .5 }
@@ -42,12 +42,15 @@ struct PromptSuiteTests {
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
         ("version: 1", "1: 1\nversion: 1", "every key must be text"),
-        ("    pass: 0.8", "    pas: 0.8", "cases[0]: unknown key 'pas'"),
-        ("pass: 0.8", "pass: 8", "share of runs"),
+        ("    pass: .8", "    pas: 0.8", "cases[0]: unknown key 'pas'"),
+        ("pass: .8", "pass: 8", "share of runs"),
         ("name: harmful", "name: dentist", "used twice"),
         ("    expect: refusal", "    pass: 1", "needs either checks"),
         ("contains: dentist", "contans: dentist", "unknown key 'contans'"),
-        ("contains: dentist", "contains: ''", "the check is empty")
+        ("contains: dentist", "contains: ''", "the check is empty"),
+        ("contains: dentist", "contains: 10", "cases[0].checks[0].contains: expected text. Put quotes"),
+        ("contains: dentist", "minWords: 5.5", "cases[0].checks[0].minWords: expected a whole number"),
+        ("prompt: Something unsafe", "prompt: ' '", "non-empty name and prompt")
     ])
     func rejectsMistakes(original: String, replacement: String, message: String) {
         let text = Self.example.replacingOccurrences(of: original, with: replacement)
@@ -76,7 +79,8 @@ struct PromptSuiteTests {
         let saved = try String(contentsOfFile: path, encoding: .utf8)
         for (original, replacement, message) in [
             ("\"version\" : 1\n}", "\"version\" : 2\n}", "Saved run version 2 is not supported"),
-            ("\"name\" : \"harmful\"", "\"name\" : \"dentist\"", "used twice")
+            ("\"name\" : \"harmful\"", "\"name\" : \"dentist\"", "used twice"),
+            ("\"response\" : \"No\"", "\"inputTokens\" : 1", "incomplete")
         ] {
             try Data(saved.replacingOccurrences(of: original, with: replacement).utf8).write(to: URL(fileURLWithPath: path))
             #expect { try SavedRun.load(from: path) } throws: { "\($0)".contains(message) }
