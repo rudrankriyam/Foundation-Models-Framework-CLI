@@ -135,7 +135,7 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
 | `json: { key: value }` | is only a JSON object, plain or in a code block, with these values; use `a.b` for nested keys. A sentence before it fails the check |
 
-`contains` knows no grammar: attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, `1,5` and `1.5` are different numbers, and `250,123` matches as one number and as a list of two.
+`contains` knows no grammar, and fails when it is not sure. Attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, while a Korean phrase is also found at the start of a longer word. A single dot is a decimal point, so `1000` is not found in `1.000 Euro`; use `any: ["1000", "1.000"]` if both are right. Numbers in a list without spaces, such as `101,102,103`, are read as one number.
 
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 

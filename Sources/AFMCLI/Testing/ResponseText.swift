@@ -1,23 +1,21 @@
 import Foundation
+import RegexBuilder
 
 /// Compares model text by whole words and numbers, so punctuation, case, plurals, and common
 /// spellings of the same time or date do not decide a result.
 enum ResponseText {
-    static func contains(_ phrase: String, in text: String) -> Bool {
-        // Words in these scripts have no spaces between them, or carry endings.
-        let isUnspaced = phrase.contains(
-            /[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/
-        )
-        let expected = tokens(phrase)
-        return [true, false].contains { joiningLists in
-            if isUnspaced || expected.isEmpty || hasSymbols(phrase) {
-                return containsLiteral(phrase, in: joinThousands(text, joiningLists: joiningLists), wholeWords: !isUnspaced)
-            }
-            return containsWords(expected, in: tokens(text, joiningLists: joiningLists))
-        }
+    /// Words in these scripts have no spaces between them, or carry endings.
+    private static var unspaced: Regex<Substring> {
+        /[\p{Han}\p{Hiragana}\p{Katakana}ー\p{Hangul}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/
     }
 
-    private static func containsWords(_ expected: [String], in actual: [String]) -> Bool {
+    static func contains(_ phrase: String, in text: String) -> Bool {
+        let isUnspaced = phrase.contains(unspaced)
+        let expected = tokens(phrase)
+        guard !isUnspaced, !expected.isEmpty, !hasSymbols(phrase) else {
+            return containsLiteral(phrase, in: text, wholeWords: !isUnspaced)
+        }
+        let actual = tokens(text)
         guard actual.count >= expected.count else { return false }
         return (0...(actual.count - expected.count)).contains { start in
             zip(actual[start...], expected).allSatisfy(isSameWord)
@@ -47,31 +45,32 @@ enum ResponseText {
         let phrase = joinThousands(phrase.trimmingCharacters(in: .whitespacesAndNewlines))
         guard let first = phrase.first, let last = phrase.last else { return false }
         let letter = wholeWords ? "\\p{L}" : ""
-        let start = first.isNumber || (wholeWords && first.isLetter) ? "(?<![\(letter)\\p{N}])(?<!\\d[.,])" : ""
+        let isHangul = String(first).contains(/\p{Hangul}/)
+        let start = isHangul ? "(?<!\\p{Hangul})" : first.isNumber || (wholeWords && first.isLetter) ? "(?<![\(letter)\\p{N}])(?<!\\d[.,])" : ""
         let end = if last.isNumber || (wholeWords && last.isLetter) {
             "(?![\(letter)\\p{N}])(?![.,]\\d)"
         } else {
             wholeWords ? "(?!\(NSRegularExpression.escapedPattern(for: String(last))))" : ""
         }
-        return text.range(
+        return joinThousands(text).range(
             of: start + NSRegularExpression.escapedPattern(for: phrase) + end,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
 
-    /// Reads `1,000`, `1.000` and `1 000` as 1000. `101,102` can also be a list, so callers try both readings.
-    private static func joinThousands(_ text: String, joiningLists: Bool = true) -> String {
-        text.replacing(/(^|[^\d.,])(\d{1,3}([.,\u{A0}\u{202F} ])\d{3}(?:\3\d{3})*)(?![.,]?\d)/) { match in
-            let groups = match.2.split { !$0.isNumber }.map(String.init)
-            let mayBeList = !groups.dropFirst().contains("000") && (match.3 == " " || groups[0].count == 3)
-            return match.1 + groups.joined(separator: mayBeList && !joiningLists ? " " : "")
+    /// Reads `1,000`, `1 000` and `1.000.000` as one number. `1.609` is a decimal, and `5 200` can be two numbers.
+    private static func joinThousands(_ text: String) -> String {
+        let number = /(^|[^\d.,])(\d{1,3}(?:(?:,\d{3})+|(?:\.\d{3}){2,}|(?:[\u{A0}\u{202F}]\d{3})+|(?: \d{3})+))(?![.,]?\d)/
+        return text.replacing(number) { match in
+            let groups = match.2.split { !$0.isNumber }
+            return match.2.contains(" ") && !groups.contains("000") ? match.0 : match.1 + groups.joined()
         }
     }
 
-    private static func tokens(_ text: String, joiningLists: Bool = true) -> [String] {
+    private static func tokens(_ text: String) -> [String] {
         let months =
             "january|february|march|april|may|june|july|august|september|october|november|december"
-        var value = joinThousands(fold(text), joiningLists: joiningLists)
+        var value = joinThousands(fold(text))
         // A hyphen after a letter or digit joins or separates. Any other one before a digit is a minus.
         value.replace(/([\p{L}\p{N}])-(?=\d)/) { "\($0.1) " }
         value.replace(/\b0?(\d{1,2})(?::00)?\s?([ap])\.?\s?m\b\.?/) { "\($0.1)\($0.2)m" }
@@ -84,7 +83,22 @@ enum ResponseText {
             of: "\\b(\\d{1,2})(?: of)? (\(months))\\b", with: "$2 $1", options: .regularExpression)
         value = value.replacingOccurrences(
             of: "\\b(\(months)) 0(\\d)\\b", with: "$1 $2", options: .regularExpression)
-        return value.matches(of: /-?\d+(?:[.,:]\d+)*[a-z]*|\p{Latin}[\p{Latin}\d]*[+#]*|[[\p{L}\p{M}]--\p{Latin}]+/).map { String($0.0) }
+        // Letters keep their digits (`B3`), except in scripts without spaces (`答えは42です`).
+        let word = Regex { NegativeLookahead { unspaced }; /[\p{L}\p{M}\p{N}]/ }
+        let token = Regex {
+            ChoiceOf {
+                Regex { /-?\d+(?:[.,:]\d+)*/; ZeroOrMore { word } }
+                Regex { OneOrMore { word }; ZeroOrMore { "'"; OneOrMore { word } }; /[+#]*/ }
+                OneOrMore { unspaced }
+            }
+        }
+        return value.matches(of: token).flatMap { match in
+            let pieces = value[match.range].split(separator: "'")
+            // Short pieces keep their apostrophe, so the `d'` in `d'accord` is not the word `d`.
+            return pieces.enumerated().map { index, piece in
+                pieces.count == 1 || piece.count > 2 ? String(piece) : index == 0 ? "\(piece)'" : "'\(piece)"
+            }
+        }
     }
 
     private static func fold(_ text: String) -> String {
