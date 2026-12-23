@@ -47,7 +47,8 @@ struct PromptSuite: Codable, Equatable, Sendable {
     /// It also copies what an alias points to at every use, so nested aliases can fill the memory.
     private static func loadYAML(_ text: String) throws -> Any? {
         var count = 0
-        func checkValues(_ node: Node) throws {
+        func checkValues(_ node: Node, depth: Int) throws {
+            guard depth <= 100 else { throw ValidationError("nested more than 100 levels deep") }
             count += 1
             guard count <= 100_000 else {
                 throw ValidationError("more than 100,000 values. Aliases such as *name repeat everything they point to")
@@ -57,13 +58,30 @@ struct PromptSuite: Codable, Equatable, Sendable {
                     let place = key.mark.map { "line \($0.line): " } ?? ""
                     throw ValidationError("\(place)a key must be plain text. Put quotes around text such as {{name}}")
                 }
-                try checkValues(value)
+                try checkValues(value, depth: depth + 1)
             }
-            try node.sequence?.forEach(checkValues)
+            try node.sequence?.forEach { try checkValues($0, depth: depth + 1) }
         }
-        guard let node = try withTimeLimit({ try Yams.compose(yaml: text, plainResolver()) }) else { return nil }
-        try checkValues(node)
-        return node.any
+        return try withDeepStack {
+            guard let node = try withTimeLimit({ try Yams.compose(yaml: text, plainResolver()) }) else { return nil }
+            try checkValues(node, depth: 1)
+            return node.any
+        }
+    }
+
+    /// Yams calls itself for every level, up to 1,000 of them. That is too deep for the stack of a Swift task.
+    private static func withDeepStack(_ work: @escaping () throws -> Any?) throws -> Any? {
+        nonisolated(unsafe) let work = work
+        nonisolated(unsafe) var result: Result<Any?, any Error> = .success(nil)
+        let done = DispatchSemaphore(value: 0)
+        let thread = Thread {
+            result = Result { try work() }
+            done.signal()
+        }
+        thread.stackSize = 64 << 20
+        thread.start()
+        done.wait()
+        return try result.get()
     }
 
     /// Yams compares keys while it reads, which never ends for a key made of nested aliases, and it cannot be

@@ -10,6 +10,15 @@ enum ResponseText {
     }
 
     static func contains(_ phrase: String, in text: String) -> Bool {
+        containsPhrase(phrase, in: text) || containsPhrase(joinUnits(phrase), in: joinUnits(text))
+    }
+
+    /// Only these units, in this spelling: `3 a day` and `iPhone 3 G` are not one word.
+    private static func joinUnits(_ text: String) -> String {
+        text.replacing(/(\d)[ \u{A0}\u{202F}](%|°[CF]?|€|(?:kg|g|mg|km|m|cm|mm|l|L|ml|h|min|s|ms|kB|KB|MB|GB|TB|Hz|MHz|GHz|W|kW|kWh|V)\b)/) { "\($0.1)\($0.2)" }
+    }
+
+    private static func containsPhrase(_ phrase: String, in text: String) -> Bool {
         let isUnspaced = phrase.contains(unspaced)
         let expected = tokens(phrase)
         guard !isUnspaced, !expected.isEmpty, !hasSymbols(phrase) else {
@@ -18,7 +27,7 @@ enum ResponseText {
         let actual = tokens(text)
         guard actual.count >= expected.count else { return false }
         return (0...(actual.count - expected.count)).contains { start in
-            zip(actual[start...], expected).allSatisfy(isSameWord)
+            zip(actual[start...], expected).allSatisfy { isSameWord($0, $1) || $0 == $1 + ".0" }
         }
     }
 
@@ -52,8 +61,9 @@ enum ResponseText {
         } else {
             wholeWords ? "(?!\(NSRegularExpression.escapedPattern(for: String(last))))" : ""
         }
+        let minus = first.isNumber ? "(?<![^\\p{L}\\p{N}][-−])(?<!^[-−])" : ""
         return joinThousands(text).range(
-            of: start + NSRegularExpression.escapedPattern(for: phrase) + end,
+            of: minus + start + NSRegularExpression.escapedPattern(for: phrase) + end,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
@@ -111,6 +121,7 @@ enum ResponseText {
             .replacing(/\bwon't\b/, with: "will not")
             .replacing("n't", with: " not")
             .replacing(/'s\b/, with: "")
+            .replacing(/\be-mail/, with: "email")
     }
 
     private static func isSameWord(_ first: String, _ second: String) -> Bool {
