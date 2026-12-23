@@ -37,20 +37,78 @@ struct PromptSuiteTests {
     func parsesJSON() throws {
         let text = #"{"version": 1, "cases": [{"name": "a", "prompt": "Hi \ud83d\ude00", "checks": [{"contains": "hi"}]}]}"#
         #expect(try PromptSuite.parse(text, source: "example").cases[0].prompt == "Hi 😀")
+        let twice = text.replacing("\"checks\"", with: "\"checks\": [], \"checks\"")
+        #expect { try PromptSuite.parse(twice, source: "example") } throws: { "\($0)".contains("Duplicate object key") }
+    }
+
+    @Test("A run that cannot be put in place is kept and named")
+    func keepsUnsavedRun() throws {
+        let suite = try PromptSuite.parse(Self.example, source: "example")
+        let run = SavedRun(
+            environment: .init(.init(operatingSystemName: "macOS", operatingSystemVersion: "27.2")),
+            suite: suite, runs: suite.cases.map { _ in [.init(response: "kept")] }
+        )
+        let taken = NSTemporaryDirectory() + "afm-taken-\(UUID().uuidString).json"
+        try Data("other".utf8).write(to: URL(fileURLWithPath: taken))
+        defer { try? FileManager.default.removeItem(atPath: taken) }
+        for destination in [taken, NSTemporaryDirectory() + "afm-missing-\(UUID().uuidString)/run.json"] {
+            let error = try #require(#expect(throws: (any Error).self) { try run.write(to: destination) })
+            let path = try #require("\(error)".components(separatedBy: "The run is kept in ").last)
+            defer { try? FileManager.default.removeItem(atPath: path) }
+            #expect(try SavedRun.load(from: path) == run)
+        }
+        #expect(try String(contentsOfFile: taken, encoding: .utf8) == "other")
+    }
+
+    @Test("Nested aliases stop at a limit instead of filling the memory")
+    func limitsAliases() {
+        let levels = (1...12).map { level in
+            "a\(level): &a\(level) [\(Array(repeating: level == 1 ? "x" : "*a\(level - 1)", count: 10).joined(separator: ", "))]"
+        }
+        #expect { try PromptSuite.parse(levels.joined(separator: "\n"), source: "example") } throws: {
+            "\($0)".contains("more than 100,000 values")
+        }
+    }
+
+    @Test("A bad --save path stops the run before the model is used")
+    func checksSavePathFirst() throws {
+        let path = NSTemporaryDirectory() + "afm-prompts-\(UUID().uuidString).yaml"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try Data(Self.example.utf8).write(to: URL(fileURLWithPath: path))
+        for save in [path, NSTemporaryDirectory() + "afm-missing/run.json"] {
+            let result = try runAFM("test", path, "--save", save)
+            #expect(result.status == 2)
+            #expect(result.stderr.contains("Cannot save to"))
+        }
+        #expect(try String(contentsOfFile: path, encoding: .utf8) == Self.example)
+
+        let plan = try runAFM("test", path, "--dry-run")
+        #expect(plan.status == 0)
+        #expect(plan.stdout.hasPrefix("[dry-run] afm test: 2 cases, 10 runs each\n  dentist\n  harmful"))
+        let json = try runAFM("test", path, "--dry-run", "--output", "json")
+        #expect(json.stdout.contains("\"status\" : \"dry_run\""))
+        #expect(try runAFM("test", path, "--dry-run", "--output", "json", "--format", "junit").status == 64)
     }
 
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
+        ("name: harmful", #"name: "a\rPASS b""#, "line breaks or control characters"),
         ("month: 10", "month: 1e999", "a number is too large"),
-        ("    pass: .8", "    pas: 0.8", "cases[0]: unknown key 'pas'"),
+        ("prompt: Something unsafe", "prompt: {{name}}", "line 12: a key must be plain text. Put quotes around"),
+        ("instructions: You extract events.", "instructions: {{role}}", "line 2: a key must be plain text"),
+        ("contains: dentist", "contains: {{word}}", "line 9: a key must be plain text"),
+        ("month: 10", "[a]: 1", "line 10: a key must be plain text"),
+        ("    pass: .8", "    pas: 0.8", "case 'dentist': unknown key 'pas'"),
         ("pass: .8", "pass: 8", "share of runs"),
         ("name: harmful", "name: dentist", "used twice"),
         ("    expect: refusal", "    pass: 1", "needs either checks"),
         ("contains: dentist", "contans: dentist", "unknown key 'contans'"),
         ("contains: dentist", "contains: ''", "the check is empty"),
-        ("contains: dentist", "contains: 10", "cases[0].checks[0].contains: expected text. Put quotes"),
-        ("contains: dentist", "minWords: 5.5", "cases[0].checks[0].minWords: expected a whole number"),
-        ("prompt: Something unsafe", "prompt: ' '", "non-empty name and prompt")
+        ("contains: dentist", "contains: 10", "case 'dentist', check 1.contains: expected text. Put quotes"),
+        ("contains: dentist", "minWords: 5.5", "case 'dentist', check 1.minWords: expected a whole number"),
+        ("prompt: Something unsafe", "prompt: ' '", "non-empty name and prompt"),
+        ("prompt: Something unsafe", "prompt:", "case 'harmful'.prompt: is empty"),
+        ("prompt: Something unsafe", "prompt: {name}", "case 'harmful'.prompt: expected text. Put quotes")
     ])
     func rejectsMistakes(original: String, replacement: String, message: String) {
         let text = Self.example.replacingOccurrences(of: original, with: replacement)
@@ -70,7 +128,6 @@ struct PromptSuiteTests {
         )
         let path = NSTemporaryDirectory() + "afm-run-\(UUID().uuidString).json"
         defer { try? FileManager.default.removeItem(atPath: path) }
-        try Data().write(to: URL(fileURLWithPath: path))
         try run.write(to: path)
 
         #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)

@@ -19,7 +19,7 @@ struct AFMEntryPoint {
         guard !firstArgument.hasPrefix("-") else { return nil }
 
         let rootCommands = [
-            "available", "quota-usage", "model", "token-count", "tag", "session",
+            "available", "quota-usage", "model", "token-count", "test", "tag", "session",
             "schema", "tool", "transcript", "feedback", "help", "version"
         ]
         if !rootCommands.contains(firstArgument) {

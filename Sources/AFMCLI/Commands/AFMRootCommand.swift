@@ -18,6 +18,7 @@ struct AFMRootCommand: AsyncParsableCommand {
             QuotaUsageCommand.self,
             ModelCommand.self,
             TokenCountCommand.self,
+            TestCommand.self,
             TagCommand.self,
             SessionCommand.self,
             SchemaCommand.self,
@@ -44,7 +45,7 @@ struct AFMRootCommand: AsyncParsableCommand {
             name: Self.configuration.commandName ?? "afm",
             summary: "Workflow-first CLI for Foundation Models sessions, schemas, tools, and exports.",
             commands: [
-                "available", "quota-usage", "model", "token-count", "tag", "session",
+                "available", "quota-usage", "model", "token-count", "test", "tag", "session",
                 "schema", "tool", "transcript", "feedback"
             ]
         )

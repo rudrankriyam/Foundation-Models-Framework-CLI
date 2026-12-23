@@ -12,23 +12,58 @@ struct PromptSuite: Codable, Equatable, Sendable {
     var cases: [PromptCase]
 
     static func load(from path: String) throws -> Self {
-        try parse(readFileInput(path: path, optionName: "prompt").value, source: expandedPathString(path))
+        let size = try? FileManager.default.attributesOfItem(atPath: expandedPathString(path))[.size] as? Int
+        guard size ?? 0 <= 10_000_000 else { throw ValidationError("The prompt file is larger than 10 MB") }
+        return try parse(readTextFile(path: path, optionName: "prompt"), source: expandedPathString(path))
     }
 
     static func parse(_ text: String, source: String) throws -> Self {
+        var names: [Any] = []
         do {
             // Yams rejects the surrogate pairs that JSON writers use for emoji.
             let json = try? JSONSerialization.jsonObject(with: Data(text.utf8))
-            guard let object = try (json ?? Yams.load(yaml: text, plainResolver())) as? [AnyHashable: Any] else {
+            if json != nil { try AFMJSONDuplicateKeyPreflight.validate(text, source: source) }
+            guard let object = try (json ?? loadYAML(text)) as? [AnyHashable: Any] else {
                 throw ValidationError("expected 'version' and 'cases' at the top level")
             }
             guard JSONSerialization.isValidJSONObject(object) else {
                 throw ValidationError("a number is too large")
             }
+            names = (object["cases"] as? [Any] ?? []).map { ($0 as? [AnyHashable: Any])?["name"] ?? "" }
             return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
         } catch {
-            throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
+            let message = promptFileErrorDescription(error)
+                .replacing(/^cases\[(\d+)\]/) { match in
+                    let index = Int(match.1) ?? 0
+                    let name = names.indices.contains(index) ? names[index] as? String ?? "" : ""
+                    return name.isEmpty ? "case \(index + 1)" : "case '\(name)'"
+                }
+                .replacing(/\.checks\[(\d+)\]/) { ", check \((Int($0.1) ?? 0) + 1)" }
+            throw ValidationError("Could not read \(source): \(message)".terminalSafe)
         }
+    }
+
+    /// Yams crashes on a list or mapping used as a key, which is how YAML reads an unquoted `{{name}}`.
+    /// It also copies what an alias points to at every use, so nested aliases can fill the memory.
+    private static func loadYAML(_ text: String) throws -> Any? {
+        var count = 0
+        func checkValues(_ node: Node) throws {
+            count += 1
+            guard count <= 100_000 else {
+                throw ValidationError("more than 100,000 values. Aliases such as *name repeat everything they point to")
+            }
+            for (key, value) in node.mapping ?? [:] {
+                guard key.scalar != nil else {
+                    let place = key.mark.map { "line \($0.line): " } ?? ""
+                    throw ValidationError("\(place)a key must be plain text. Put quotes around text such as {{name}}")
+                }
+                try checkValues(value)
+            }
+            try node.sequence?.forEach(checkValues)
+        }
+        guard let node = try Yams.compose(yaml: text, plainResolver()) else { return nil }
+        try checkValues(node)
+        return node.any
     }
 
     /// YAML 1.1 reads `10:30` as 630 and `yes` as true. Keep both as text, like JSON would.
@@ -61,6 +96,9 @@ struct PromptSuite: Codable, Equatable, Sendable {
         for item in cases {
             guard [item.name, item.prompt].allSatisfy({ $0.contains { !$0.isWhitespace } }) else {
                 throw ValidationError("every case needs a non-empty name and prompt")
+            }
+            guard item.name == item.name.terminalSafe, !item.name.contains(where: \.isNewline) else {
+                throw ValidationError("a case name contains line breaks or control characters")
             }
             guard names.insert(item.name).inserted else {
                 throw ValidationError("case name '\(item.name)' is used twice")
@@ -103,7 +141,8 @@ struct PromptOptions: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sampling = try container.decodeIfPresent(Sampling.self, forKey: .sampling)
         temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
-        maxTokens = try container.contains(.maxTokens) ? container.decodeWholeNumber(forKey: .maxTokens) : nil
+        maxTokens = try container.decodeIfPresent(Double.self, forKey: .maxTokens)
+            .map { _ in try container.decodeWholeNumber(forKey: .maxTokens) }
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -196,15 +235,29 @@ func requireVersion(_ version: Int, supported: Int, of file: String) throws {
     }
 }
 
+extension String {
+    /// Without the characters that move the cursor or reorder text, so that a file cannot fake a result line.
+    var terminalSafe: String {
+        String(String.UnicodeScalarView(unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !($0.properties.generalCategory == .control || $0.properties.isBidiControl)
+        }))
+    }
+}
+
 func promptFileErrorDescription(_ error: any Error) -> String {
+    rawPromptFileErrorDescription(error).terminalSafe
+}
+
+private func rawPromptFileErrorDescription(_ error: any Error) -> String {
     guard let error = error as? DecodingError else {
         return (error as? ValidationError)?.message ?? String(describing: error)
     }
     let (context, message): (DecodingError.Context, String) = switch error {
     case .keyNotFound(let key, let context): (context, "missing '\(key.stringValue)'")
     case .typeMismatch(let type, let context) where type == String.self:
-        (context, "expected text. Put quotes around a number, true or false")
-    case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+        (context, "expected text. Put quotes around numbers, true, false and text in braces such as {name}")
+    case .valueNotFound(_, let context): (context, "is empty")
+    case .typeMismatch(_, let context), .dataCorrupted(let context):
         (context, context.debugDescription)
     @unknown default: (.init(codingPath: [], debugDescription: ""), String(describing: error))
     }

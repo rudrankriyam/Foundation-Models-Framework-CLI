@@ -57,6 +57,7 @@ func leafCommandHelpCoverage() throws {
         ["token-count", "--help"],
         ["tag", "run", "--help"],
         ["session", "respond", "--help"],
+        ["test", "--help"],
         ["session", "stream", "--help"],
         ["session", "chat", "--help"],
         ["schema", "object", "--help"],
