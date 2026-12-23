@@ -7,8 +7,7 @@ product
 ## Users
 
 Developers and agent operators using `afm` to inspect Apple Foundation Models
-availability, run local prompts, connect to a signed Foundation Lab bridge, and
-collect evidence from model runs. They are often inside Codex, Cursor, a
+availability, run local prompts, and collect evidence from model runs. They are often inside Codex, Cursor, a
 terminal, or a browser panel while debugging real Foundation Models behavior on
 their Mac.
 
@@ -16,11 +15,11 @@ their Mac.
 
 `afm` is a local automation layer for Apple's Foundation Models framework. It
 complements Apple's native `fm` command with scriptable JSON output, validated
-OpenAI-style local server routes, a signed-host bridge for PCC, and a browser
+OpenAI-style local server routes, and a browser
 workbench that makes those surfaces inspectable and repeatable.
 
 Success means the operator can quickly see what is runnable, understand whether
-PCC is available only through the signed bridge, run a prompt, copy an exact
+PCC is available, run a prompt, copy an exact
 snippet, and point to saved trace evidence without guessing.
 
 ## Brand Personality
@@ -38,15 +37,15 @@ a quick vibe-coded localhost demo.
 
 ## Design Principles
 
-- Show the boundary: distinguish direct local execution from signed-bridge PCC.
+- Show the boundary: report PCC state without implying `afm` can run it.
 - Make evidence first-class: traces, status, snippets, and run metadata should
   be visible and copyable.
 - Optimize for Codex-sized browser panes: the main run path must fit without
   forcing the user through a long scrolling page.
 - Prefer earned familiarity: use standard product controls, stable focus
   states, and dense but readable layout.
-- Keep claims truthful: do not present unavailable runtimes, quota state, or
-  bridge health as stronger than the underlying evidence.
+- Keep claims truthful: do not present unavailable runtimes, or quota
+  state as stronger than the underlying evidence.
 
 ## Accessibility & Inclusion
 

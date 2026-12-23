@@ -375,8 +375,7 @@ func currentSupportedLanguageDisplayName(from languages: [FoundationModelSupport
 
 enum HelpText {
     static let root = """
-    Use afm directly for on-device Foundation Models workflows. Use afm bridge
-    when an agent or script needs a signed Foundation Lab host for PCC.
+    Use afm directly for on-device Foundation Models workflows.
 
     RUNTIME COMMANDS
       available     Inspect system and PCC readiness for the current process.
@@ -407,9 +406,6 @@ enum HelpText {
     SERVER COMMANDS
       serve        Serve local chat-compatible endpoints and an optional browser workbench.
 
-    AGENT BRIDGE COMMANDS
-      bridge       Connect agents to a signed Foundation Lab host for system and PCC.
-
     QUICK START
       afm available
       afm quota-usage --model pcc
@@ -433,11 +429,6 @@ enum HelpText {
       afm feedback export --prompt "What is the capital of France?" --sentiment positive --file feedback.json
       afm serve
       afm serve --ui
-      afm bridge prepare
-      afm bridge ensure
-      afm bridge status
-      afm bridge models
-      afm bridge chat --model pcc --prompt "Summarize this repository."
     """
 
     static let session = """
@@ -460,7 +451,7 @@ enum HelpText {
 func suggestRootCommand(for input: String) -> String? {
     let commands = [
         "available", "quota-usage", "model", "token-count", "tag", "session",
-        "schema", "tool", "transcript", "feedback", "serve", "bridge", "help", "version"
+        "schema", "tool", "transcript", "feedback", "serve", "help", "version"
     ]
     return suggestCommand(input, in: commands)
 }
