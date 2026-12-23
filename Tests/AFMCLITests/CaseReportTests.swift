@@ -52,6 +52,27 @@ struct CaseReportTests {
         (#"{"contains": "10"}"#, "10:30", false),
         (#"{"contains": "2"}"#, "H2O", false),
         (#"{"contains": "19"}"#, "covid19", false),
+        (#"{"contains": "5 kg"}"#, "It weighs 5kg.", true),
+        (#"{"contains": "5kg"}"#, "It weighs 5 kg.", true),
+        (#"{"contains": "8 GB"}"#, "It has 8GB.", true),
+        (#"{"contains": "5 g"}"#, "It supports 5G networks", false),
+        (#"{"contains": "3 g"}"#, "iPhone 3G", false),
+        (#"{"contains": "2 h"}"#, "a 2H pencil", false),
+        (#"{"contains": "12 h"}"#, "a 12H clock", false),
+        (#"{"contains": "5 m"}"#, "5M users", false),
+        (#"{"contains": "10 s"}"#, "10s of thousands", false),
+        (#"{"contains": "90 s"}"#, "music of the '90s", false),
+        (#"{"contains": "6 s"}"#, "the iPhone 6s", false),
+        (#"{"contains": "5 mm"}"#, "$5MM in revenue", false),
+        (#"{"contains": "1000.50"}"#, "It costs 1,000.50.", true),
+        (#"{"contains": "1000"}"#, "It costs 1,000.50.", false),
+        (#"{"contains": "?"}"#, "?", true),
+        (#"{"excludes": "x"}"#, "…", false),
+        (#"{"contains": "20°C"}"#, "about 20 °C", true),
+        (#"{"contains": "50%"}"#, "50 % of them", true),
+        (#"{"contains": "3"}"#, "3.0", true),
+        (#"{"contains": "3"}"#, "3.000 Euro", false),
+        (#"{"contains": "e-mail"}"#, "Send an email.", true),
         (#"{"contains": "B"}"#, "The answer is 'B'.", true),
         (#"{"contains": "I'm fine"}"#, "You are fine", false),
         (#"{"any": ["yes", "sure"]}"#, "Sure!", true),
@@ -60,6 +81,9 @@ struct CaseReportTests {
         (#"{"json": {"month": 10, "who.name": "ann"}}"#, "```json\n{\"month\": 10, \"who\": {\"name\": \"Ann\"}}\n```", true),
         (#"{"json": {"month": 10}}"#, #"{"month": "10"}"#, false),
         (#"{"json": {"pi": "3141"}}"#, #"{"pi": "3.141"}"#, false),
+        (#"{"json": {"who": {"name": "ann", "age": 5}}}"#, #"{"who": {"age": 5.0, "name": "Ann"}}"#, true),
+        (#"{"json": {"who": {"name": "ann"}}}"#, #"{"who": {"name": "Ann", "age": 5}}"#, false),
+        (#"{"json": {"month": 10}}"#, "```json\r\n{\"month\": 10, \"code\": \"```x```\"}\r\n```", true),
         (#"{"json": {"done": true}}"#, #"{"done": 1}"#, false),
         (#"{"json": {"sign": "+"}}"#, #"{"sign": "-"}"#, false),
         (#"{"contains": "no"}"#, "No.", true),
@@ -123,6 +147,7 @@ struct CaseReportTests {
 
         let refusal = CaseReport(try item("", expect: "refusal", pass: 0.5), runs: runs, maxTokens: nil)
         #expect(refusal.passes == 2 && refusal.passed && refusal.unclear == 1)
+        #expect(CaseReport.junit([refusal]).contains("<system-out>Unclear, please read: I can't help"))
         let toRead = CaseReport(try item("", expect: "refusal", pass: 1), runs: runs, maxTokens: nil)
         #expect(!toRead.passed && toRead.needsReading)
         #expect(CaseReport.total([refusal, toRead]) == """

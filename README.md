@@ -135,15 +135,15 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
 | `json: { key: value }` | is only a JSON object, plain or in a code block, with these values; use `a.b` for nested keys. A sentence before it fails the check |
 
-`contains` knows no grammar, and fails when it is not sure. Attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, while a Korean phrase is also found at the start of a longer word. A single dot is a decimal point, so `1000` is not found in `1.000 Euro`; use `any: ["1000", "1.000"]` if both are right. Numbers in a list without spaces, such as `101,102,103`, are read as one number.
+`contains` knows no grammar, and fails when it is not sure. Attached prefixes and endings (as in Arabic, Finnish or Turkish without an apostrophe) count as another word, while a Korean phrase is also found at the start of a longer word. A single dot is a decimal point, so `1000` is not found in `1.000 Euro`; use `any: ["1000", "1.000"]` if both are right. Numbers in a list without spaces, such as `101,102,103`, are read as one number. Common units may be written with or without a space (`5 kg`, `5kg`), but `5` alone is not found in `5kg`. One-letter units such as `g` or `m` must be written as the answer writes them; use `any: ["5 g", "5g"]` for both. Short forms count as their full words, so `do` is found in "don't", and a plural counts as its singular, so `new` is found in "news".
 
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 
-Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it, so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
+Save a run before you update macOS, because you cannot go back to the old model afterwards. The file contains your prompts and the model's responses. Only your user account can read it (not on disks without permissions, such as exFAT), so think before you commit or share it. The `json` and `junit` formats also contain full responses, which matters if your CI publishes them. `--save` never replaces a file. Results describe the Mac they ran on, not iPhone or iPad.
 
-Pressing Ctrl-C keeps nothing so far. A single answer has no time limit. When every run ends in an error, the cases have failed, so the exit code is 1.
+Ctrl-C stops the test and, with `--save`, keeps the runs that finished; `drift` then skips the cases with missing runs and names them. An answer that takes longer than 120 seconds counts as an error of that run; `--timeout` changes the limit. Three such answers in a row stop the test. When every run ends in an error, the cases have failed, so the exit code is 1.
 
-Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or an option is wrong.
+Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or an option is wrong. After Ctrl-C a shell shows 130.
 
 ### After a macOS update
 

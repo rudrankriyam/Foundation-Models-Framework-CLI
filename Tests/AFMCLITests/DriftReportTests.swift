@@ -55,7 +55,7 @@ struct DriftReportTests {
         let seven = Array(repeating: 5, count: 7)
         #expect(try DriftReport(before: run(seven, of: 5), after: run(seven, of: 5)).tooFewRuns?.contains("later file again with --repeat 6") == true)
         let twenty = Array(repeating: 1, count: 20)
-        #expect(try DriftReport(before: run(twenty, of: 1), after: run(twenty, of: 1)).tooFewRuns?.contains("earlier file has only 1") == true)
+        #expect(try DriftReport(before: run(twenty, of: 1), after: run(twenty, of: 1)).tooFewRuns?.contains("more than 200 runs") == true)
     }
 
     @Test("Greedy runs compare outputs instead of using a test of chance", arguments: [
@@ -85,6 +85,23 @@ struct DriftReportTests {
         let report = try DriftReport(before: answers(nil), after: answers(5))
         #expect(!report.hasChanged && report.ignoresCutOff)
         #expect(try !DriftReport(before: answers(3), after: answers(3)).ignoresCutOff)
+        #expect(try answers(nil).note != nil && answers(3).note == nil)
+    }
+
+    @Test("A test that was stopped early compares only the cases with all their runs")
+    func stoppedEarly() throws {
+        let full = try run([20, 20, 20])
+        let stopped = SavedRun(
+            environment: full.environment, suite: full.suite,
+            runs: [full.runs[0], Array(full.runs[1].prefix(7)), []], complete: false
+        )
+        let path = NSTemporaryDirectory() + "afm-stopped-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        try stopped.write(to: path)
+        let report = try DriftReport(before: SavedRun.load(from: path), after: full)
+        #expect(!report.hasChanged)
+        #expect(report.skipped.map { $0.prefix(6) } == ["case1:", "case2:"])
+        #expect(report.limit?.contains("20/20") == true)
     }
 
     /// The checks depend on macOS, so a result graded on an older version must never be compared.

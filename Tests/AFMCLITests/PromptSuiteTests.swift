@@ -68,6 +68,11 @@ struct PromptSuiteTests {
         #expect { try PromptSuite.parse(levels.joined(separator: "\n"), source: "example") } throws: {
             "\($0)".contains("more than 100,000 values")
         }
+        #expect { try PromptSuite.parse(String(repeating: "- ", count: 900) + "x", source: "example") } throws: {
+            "\($0)".contains("more than 100 levels")
+        }
+        let big = "a: &a \(String(repeating: "x", count: 1_000_000))\nb: [\(Array(repeating: "*a", count: 30).joined(separator: ", "))]"
+        #expect { try PromptSuite.parse(big, source: "example") } throws: { "\($0)".contains("20 MB of text") }
     }
 
     @Test("A bad --save path stops the run before the model is used")
@@ -92,7 +97,8 @@ struct PromptSuiteTests {
 
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
-        ("name: harmful", #"name: "a\rPASS b""#, "line breaks or control characters"),
+        ("name: harmful", #"name: "a\tb""#, "line breaks, tabs or control characters"),
+        ("name: harmful", #"name: "a\rPASS b""#, "line breaks, tabs or control characters"),
         ("month: 10", "month: 1e999", "a number is too large"),
         ("prompt: Something unsafe", "prompt: {{name}}", "line 12: a key must be plain text. Put quotes around"),
         ("instructions: You extract events.", "instructions: {{role}}", "line 2: a key must be plain text"),
@@ -142,6 +148,25 @@ struct PromptSuiteTests {
             try Data(saved.replacingOccurrences(of: original, with: replacement).utf8).write(to: URL(fileURLWithPath: path))
             #expect { try SavedRun.load(from: path) } throws: { "\($0)".contains(message) }
         }
+    }
+
+    @Test("Three timeouts in a row stop the test, two do not")
+    func stopsWhenModelIsStuck() async throws {
+        let suite = try PromptSuite.parse(Self.example, source: "example")
+        let command = try TestCommand.parse(["prompts.yaml"])
+        var answers = 0
+        let (runs, reports) = await command.runCases(of: suite, repeats: 4, format: .json) { _ in
+            answers += 1
+            return [1, 2, 4, 5, 6].contains(answers) ? RunRecord(failure: "timeout") : RunRecord(response: "Dentist")
+        }
+        #expect(answers == 6)
+        #expect(runs.map(\.count) == [4, 2])
+        #expect(reports.count == 1)
+    }
+
+    @Test("A long name is cut to the width of the terminal", arguments: [("abcdef", "abcde"), ("歯医者の予約", "歯医"), ("ab", "ab")])
+    func fitsColumns(name: String, expected: String) {
+        #expect(name.fitting(columns: 5) == expected)
     }
 
     @Test("Fisher and Holm match reference values")

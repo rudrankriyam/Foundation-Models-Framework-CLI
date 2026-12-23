@@ -75,14 +75,13 @@ struct DriftCommand: ParsableCommand {
     }
 
     private func description(of run: SavedRun) -> String {
-        "\(run.environment.summary), \(run.runs[0].count) runs per case"
+        "\(run.environment.summary), \(run.runs[0].count) runs per case" + (run.complete ? "" : ", stopped early")
     }
 
     private func printResponses(_ before: SavedRun, _ after: SavedRun) {
         for (item, runs) in zip(after.suite.cases, after.runs) {
             guard let index = before.suite.cases.firstIndex(of: item) else { continue }
-            let (old, new) = (before.runs[index][0], runs[0])
-            guard old.response != new.response else { continue }
+            guard let old = before.runs[index].first, let new = runs.first, old.response != new.response else { continue }
             show("\n\(item.name)\n  Before: \(old.response ?? old.failure ?? "")\n  After:  \(new.response ?? new.failure ?? "")")
         }
     }

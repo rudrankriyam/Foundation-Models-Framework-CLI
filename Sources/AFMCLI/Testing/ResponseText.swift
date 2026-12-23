@@ -10,6 +10,16 @@ enum ResponseText {
     }
 
     static func contains(_ phrase: String, in text: String) -> Bool {
+        let marked = markUnits(phrase)
+        return containsPhrase(phrase, in: text) || (marked != phrase && containsPhrase(marked, in: markUnits(text)))
+    }
+
+    /// Makes `5 kg` and `5kg` the same word. One-letter units are left out: `5G`, `10s` and `5M` are not units.
+    private static func markUnits(_ text: String) -> String {
+        text.replacing(/(\d)[ \u{A0}\u{202F}]?(%|°[CF]?|€|(?:kg|mg|km|cm|mm|ml|min|ms|kB|KB|MB|GB|TB|Hz|MHz|GHz|kW|kWh)\b)/) { "\($0.1)unit\($0.2)" }
+    }
+
+    private static func containsPhrase(_ phrase: String, in text: String) -> Bool {
         let isUnspaced = phrase.contains(unspaced)
         let expected = tokens(phrase)
         guard !isUnspaced, !expected.isEmpty, !hasSymbols(phrase) else {
@@ -18,7 +28,7 @@ enum ResponseText {
         let actual = tokens(text)
         guard actual.count >= expected.count else { return false }
         return (0...(actual.count - expected.count)).contains { start in
-            zip(actual[start...], expected).allSatisfy(isSameWord)
+            zip(actual[start...], expected).allSatisfy { isSameWord($0, $1) || $0 == $1 + ".0" }
         }
     }
 
@@ -52,15 +62,16 @@ enum ResponseText {
         } else {
             wholeWords ? "(?!\(NSRegularExpression.escapedPattern(for: String(last))))" : ""
         }
+        let minus = first.isNumber ? "(?<![^\\p{L}\\p{N}][-−])(?<!^[-−])" : ""
         return joinThousands(text).range(
-            of: start + NSRegularExpression.escapedPattern(for: phrase) + end,
+            of: minus + start + NSRegularExpression.escapedPattern(for: phrase) + end,
             options: [.regularExpression, .caseInsensitive]
         ) != nil
     }
 
     /// Reads `1,000`, `1 000` and `1.000.000` as one number. `1.609` is a decimal, and `5 200` can be two numbers.
     private static func joinThousands(_ text: String) -> String {
-        let number = /(^|[^\d.,])(\d{1,3}(?:(?:,\d{3})+|(?:\.\d{3}){2,}|(?:[\u{A0}\u{202F}]\d{3})+|(?: \d{3})+))(?![.,]?\d)/
+        let number = /(^|[^\d.,])(\d{1,3}(?:(?:,\d{3})+|(?:\.\d{3}){2,}|(?:[\u{A0}\u{202F}]\d{3})+|(?: \d{3})+))(?!,?\d|\.\d{3})/
         return text.replacing(number) { match in
             let groups = match.2.split { !$0.isNumber }
             return match.2.contains(" ") && !groups.contains("000") ? match.0 : match.1 + groups.joined()
@@ -111,6 +122,7 @@ enum ResponseText {
             .replacing(/\bwon't\b/, with: "will not")
             .replacing("n't", with: " not")
             .replacing(/'s\b/, with: "")
+            .replacing(/\be-mail/, with: "email")
     }
 
     private static func isSameWord(_ first: String, _ second: String) -> Bool {

@@ -62,6 +62,8 @@ struct DriftReport {
                 skipped.append("\(item.name): the instructions or options differ")
             } else if oldItem != item {
                 skipped.append("\(item.name): the prompt or checks differ")
+            } else if oldRuns.count < before.runs[0].count || runs.count < after.runs[0].count {
+                skipped.append("\(item.name): the test was stopped before all its runs finished")
             } else {
                 pairs.append(Pair(item: item, before: oldRuns, after: runs))
             }
@@ -134,8 +136,8 @@ struct DriftReport {
             tooFewRuns = "Save the later file again with --repeat \(runs) or more."
         } else {
             let runs = (1...).first { Self.limit(cases: pairs.count, before: $0, after: $0) != nil } ?? old
-            tooFewRuns = "The earlier file has only \(old) \(old == 1 ? "run" : "runs") per case. It cannot be saved again after a macOS update, "
-                + "so use --repeat \(runs) or more next time."
+            tooFewRuns = "The later file would need more than 200 runs per case. "
+                + "Next time, save both files with --repeat \(runs) or more."
         }
     }
 
