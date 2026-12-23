@@ -169,10 +169,18 @@ struct TestCommand: AsyncParsableCommand {
         #if compiler(>=6.4)
         if #available(macOS 27.0, *) {
             record.inputTokens = session.usage.input.totalTokenCount
-            record.outputTokens = session.usage.output.totalTokenCount
         }
         #endif
+        if let response = record.response { record.outputTokens = await tokenCount(of: response) }
         return record
+    }
+
+    /// Counts the text itself. `session.usage` reports up to twice as many output tokens as the limit applies to.
+    private func tokenCount(of response: String) async -> Int? {
+        guard #available(macOS 26.4, *),
+              let total = try? await SystemLanguageModel.default.tokenCount(for: response),
+              let overhead = try? await SystemLanguageModel.default.tokenCount(for: "") else { return nil }
+        return total - overhead
     }
 
     /// A baseline cannot be collected again after macOS updates, so never replace a file.
