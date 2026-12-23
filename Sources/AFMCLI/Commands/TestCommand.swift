@@ -4,6 +4,16 @@ import FoundationModelEvaluation
 import FoundationModels
 import FoundationModelsKit
 
+/// A mistake in a file is not a mistake in the command line, so do not print the usage text.
+func readingFiles<Value>(_ read: () throws -> Value) throws -> Value {
+    do {
+        return try read()
+    } catch {
+        CLIOutput.emitError(error, format: .text)
+        throw ExitCode(64)
+    }
+}
+
 struct TestCommand: AsyncParsableCommand {
     enum Format: String, CaseIterable, ExpressibleByArgument {
         case text, json, junit
@@ -44,7 +54,7 @@ struct TestCommand: AsyncParsableCommand {
     }
 
     func run() async throws {
-        let suite = try PromptSuite.load(from: file)
+        let suite = try readingFiles { try PromptSuite.load(from: file) }
         let repeats = repeats ?? (save == nil ? 10 : 20)
         do {
             if let save { try requireNewFile(at: save) }

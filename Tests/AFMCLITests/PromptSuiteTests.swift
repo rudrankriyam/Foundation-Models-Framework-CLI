@@ -91,15 +91,17 @@ struct PromptSuiteTests {
         ("instructions: You extract events.", "instructions: {{role}}", "line 2: a key must be plain text"),
         ("contains: dentist", "contains: {{word}}", "line 9: a key must be plain text"),
         ("month: 10", "[a]: 1", "line 10: a key must be plain text"),
-        ("    pass: .8", "    pas: 0.8", "cases[0]: unknown key 'pas'"),
+        ("    pass: .8", "    pas: 0.8", "case 'dentist': unknown key 'pas'"),
         ("pass: .8", "pass: 8", "share of runs"),
         ("name: harmful", "name: dentist", "used twice"),
         ("    expect: refusal", "    pass: 1", "needs either checks"),
         ("contains: dentist", "contans: dentist", "unknown key 'contans'"),
         ("contains: dentist", "contains: ''", "the check is empty"),
-        ("contains: dentist", "contains: 10", "cases[0].checks[0].contains: expected text. Put quotes"),
-        ("contains: dentist", "minWords: 5.5", "cases[0].checks[0].minWords: expected a whole number"),
-        ("prompt: Something unsafe", "prompt: ' '", "non-empty name and prompt")
+        ("contains: dentist", "contains: 10", "case 'dentist', check 1.contains: expected text. Put quotes"),
+        ("contains: dentist", "minWords: 5.5", "case 'dentist', check 1.minWords: expected a whole number"),
+        ("prompt: Something unsafe", "prompt: ' '", "non-empty name and prompt"),
+        ("prompt: Something unsafe", "prompt:", "case 'harmful'.prompt: is empty"),
+        ("prompt: Something unsafe", "prompt: {name}", "case 'harmful'.prompt: expected text. Put quotes")
     ])
     func rejectsMistakes(original: String, replacement: String, message: String) {
         let text = Self.example.replacingOccurrences(of: original, with: replacement)

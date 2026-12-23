@@ -18,6 +18,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
     }
 
     static func parse(_ text: String, source: String) throws -> Self {
+        var names: [Any] = []
         do {
             // Yams rejects the surrogate pairs that JSON writers use for emoji.
             let json = try? JSONSerialization.jsonObject(with: Data(text.utf8))
@@ -28,9 +29,17 @@ struct PromptSuite: Codable, Equatable, Sendable {
             guard JSONSerialization.isValidJSONObject(object) else {
                 throw ValidationError("a number is too large")
             }
+            names = (object["cases"] as? [Any] ?? []).map { ($0 as? [AnyHashable: Any])?["name"] ?? "" }
             return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
         } catch {
-            throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
+            let message = promptFileErrorDescription(error)
+                .replacing(/^cases\[(\d+)\]/) { match in
+                    let index = Int(match.1) ?? 0
+                    let name = names.indices.contains(index) ? names[index] as? String ?? "" : ""
+                    return name.isEmpty ? "case \(index + 1)" : "case '\(name)'"
+                }
+                .replacing(/\.checks\[(\d+)\]/) { ", check \((Int($0.1) ?? 0) + 1)" }
+            throw ValidationError("Could not read \(source): \(message)".terminalSafe)
         }
     }
 
@@ -246,8 +255,9 @@ private func rawPromptFileErrorDescription(_ error: any Error) -> String {
     let (context, message): (DecodingError.Context, String) = switch error {
     case .keyNotFound(let key, let context): (context, "missing '\(key.stringValue)'")
     case .typeMismatch(let type, let context) where type == String.self:
-        (context, "expected text. Put quotes around a number, true or false")
-    case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
+        (context, "expected text. Put quotes around numbers, true, false and text in braces such as {name}")
+    case .valueNotFound(_, let context): (context, "is empty")
+    case .typeMismatch(_, let context), .dataCorrupted(let context):
         (context, context.debugDescription)
     @unknown default: (.init(codingPath: [], debugDescription: ""), String(describing: error))
     }

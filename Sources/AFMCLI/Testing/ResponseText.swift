@@ -1,11 +1,15 @@
 import Foundation
 
-/// Compares model text by its words, so punctuation, case, and common spellings of the same
-/// time or date do not decide a result.
+/// Compares model text by whole words and numbers, so punctuation, case, plurals, and common
+/// spellings of the same time or date do not decide a result.
 enum ResponseText {
     static func contains(_ phrase: String, in text: String) -> Bool {
+        // These scripts do not put spaces between words.
+        if phrase.contains(/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]/) {
+            return text.localizedCaseInsensitiveContains(phrase)
+        }
         let expected = tokens(phrase)
-        guard !expected.isEmpty, !isLiteral(phrase) else { return text.localizedCaseInsensitiveContains(phrase) }
+        guard !expected.isEmpty, !hasSymbols(phrase) else { return containsLiteral(phrase, in: text) }
         let actual = tokens(text)
         guard actual.count >= expected.count else { return false }
         return (0...(actual.count - expected.count)).contains { start in
@@ -15,25 +19,45 @@ enum ResponseText {
 
     /// Same words in the same order. Timestamps must keep their requested format.
     static func isEqual(_ actual: String, _ expected: String) -> Bool {
+        let actual = actual.trimmingCharacters(in: .whitespacesAndNewlines)
         if expected.wholeMatch(of: /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/) != nil {
-            return actual.trimmingCharacters(in: .whitespacesAndNewlines) == expected
+            return actual == expected
         }
         let words = tokens(expected)
-        guard !words.isEmpty, !isLiteral(expected) else {
-            return actual.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == expected.lowercased()
+        guard !words.isEmpty, !hasSymbols(expected) else {
+            return actual.lowercased() == expected.lowercased()
         }
-        return tokens(actual) == words
+        return !hasSymbols(actual) && tokens(actual) == words
     }
 
-    /// `C++`, `$20` and `-5` lose their meaning as words, and some scripts have no spaces between words.
-    private static func isLiteral(_ phrase: String) -> Bool {
-        phrase.contains(/[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}]|[\p{S}#%&@*\/\\_]|(?:^|\s)-\d/)
+    /// `C++`, `$20` and `50%` lose their meaning as plain words.
+    private static func hasSymbols(_ phrase: String) -> Bool {
+        phrase.contains(/[\p{S}#%&@*\/\\_]/)
+    }
+
+    /// Finds the exact text, but not `$20` in `$200` or `5%` in `1.5%`.
+    private static func containsLiteral(_ phrase: String, in text: String) -> Bool {
+        let phrase = joinThousands(phrase.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let first = phrase.first, let last = phrase.last else { return false }
+        let start = first.isLetter || first.isNumber ? "(?<![\\p{L}\\p{N}])(?<!\\d[.,])" : ""
+        let end = last.isLetter || last.isNumber
+            ? "(?![\\p{L}\\p{N}])(?![.,]\\d)" : "(?!\(NSRegularExpression.escapedPattern(for: String(last))))"
+        return joinThousands(text).range(
+            of: start + NSRegularExpression.escapedPattern(for: phrase) + end,
+            options: [.regularExpression, .caseInsensitive]
+        ) != nil
+    }
+
+    private static func joinThousands(_ text: String) -> String {
+        text.replacing(/\b\d{1,3}(?:,\d{3})+\b/) { $0.output.filter { $0 != "," } }
     }
 
     private static func tokens(_ text: String) -> [String] {
         let months =
             "january|february|march|april|may|june|july|august|september|october|november|december"
-        var value = fold(text)
+        var value = joinThousands(fold(text))
+        // A hyphen after a letter or digit joins or separates. Any other one before a digit is a minus.
+        value.replace(/([\p{L}\p{N}])-(?=\d)/) { "\($0.1) " }
         value.replace(/\b0?(\d{1,2})(?::00)?\s?([ap])\.?\s?m\b\.?/) { "\($0.1)\($0.2)m" }
         value.replace(/\b0?(\d{1,2}:\d{2})\s?([ap])\.?\s?m\b\.?/) { "\($0.1)\($0.2)m" }
         value.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/) { "\($0.1)" }
@@ -44,7 +68,7 @@ enum ResponseText {
             of: "\\b(\\d{1,2})(?: of)? (\(months))\\b", with: "$2 $1", options: .regularExpression)
         value = value.replacingOccurrences(
             of: "\\b(\(months)) 0(\\d)\\b", with: "$1 $2", options: .regularExpression)
-        return value.matches(of: /\d+(?::\d+)*[a-z]*|[\p{L}\p{N}]+(?:'[\p{L}]+)*/).map { match in
+        return value.matches(of: /-?\d+(?:[.,:]\d+)*[a-z]*|[\p{L}\p{N}]+(?:'[\p{L}]+)*[+#]*/).map { match in
             let word = String(match.0)
             return word.hasSuffix("'s") ? String(word.dropLast(2)) : word
         }
@@ -53,6 +77,7 @@ enum ResponseText {
     private static func fold(_ text: String) -> String {
         text
             .replacing(/[\u{2018}\u{2019}\u{02BC}]/, with: "'")
+            .replacing("\u{2212}", with: "-")
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US"))
             .lowercased()
             .replacing(/\bcan't\b|\bcannot\b/, with: "can not")
@@ -61,20 +86,15 @@ enum ResponseText {
     }
 
     private static func isSameWord(_ first: String, _ second: String) -> Bool {
-        first == second || !stems(first).isDisjoint(with: stems(second))
+        first == second || isPlural(first, of: second) || isPlural(second, of: first)
     }
 
-    private static func stems(_ word: String) -> Set<String> {
-        guard word.allSatisfy(\.isLetter) else { return [word] }
-        var stems: Set<String> = [word]
-        for suffix in ["s", "es", "d", "ed", "ing"] where word.hasSuffix(suffix) {
-            let stem = String(word.dropLast(suffix.count))
-            stems.insert(stem)
-            if suffix == "ing" { stems.insert(stem + "e") }
-            if suffix.count > 1, stem.count > 3, stem.last == stem.dropLast().last {
-                stems.insert(String(stem.dropLast()))
-            }
+    private static func isPlural(_ plural: String, of word: String) -> Bool {
+        guard word.count > 2, plural.hasSuffix("s"), word.allSatisfy(\.isLetter), !word.hasSuffix("s") || plural.hasSuffix("es") else {
+            return false
         }
-        return stems.filter { $0.count > 2 }
+        let takesES = ["s", "x", "z", "ch", "sh", "o"].contains { word.hasSuffix($0) }
+        return plural == word + "s" || (takesES && plural == word + "es")
+            || (word.hasSuffix("y") && plural == word.dropLast() + "ies")
     }
 }

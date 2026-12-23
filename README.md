@@ -102,7 +102,7 @@ Use `test` to find out whether your prompts still work on this Mac's on-device m
 ```yaml
 # prompts.yaml
 version: 1
-instructions: Extract the event as JSON with the keys title and month.
+instructions: Extract the event as JSON with the keys title and month. The month is a number from 1 to 12.
 options: { sampling: greedy, maxTokens: 200 }   # optional
 cases:
   - name: dentist
@@ -128,7 +128,7 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 
 | Check | Passes when the response |
 | --- | --- |
-| `contains: text` | contains these words; case, punctuation, plurals and date or time spelling may differ |
+| `contains: text` | contains these whole words or numbers; case, punctuation, plurals and date or time spelling may differ. `5` does not match `5.99` |
 | `any: [a, b]` | contains at least one of them |
 | `excludes: text` | does not contain this exact text, even inside a word; case may differ |
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
