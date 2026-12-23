@@ -20,8 +20,8 @@ enum ResponseText {
     private static func containsLetter(_ letter: String, in text: String) -> Bool {
         let word = "[[\\p{L}\\p{M}\\p{N}]--[\\p{Han}\\p{Hiragana}\\p{Katakana}ー\\p{Hangul}\\p{Thai}\\p{Lao}\\p{Khmer}\\p{Myanmar}]]"
         let joiner = "[-\u{2010}-\u{2013}/&+#]"
-        let before = "(?<!\(word))(?<!\(joiner))(?<!°\\s?)(?<!\\p{L}['’´])(?<!(?<!\\p{L})\\p{L}\\.\\s?)"
-        let after = "(?!\(word))(?!\(joiner))(?!['’´]\\p{L})(?!\\.\\p{L})(?!\\.\\s?\\p{L}\\.)"
+        let before = "(?<!\(word))(?<!\(joiner))(?<!°\\s?)(?<!\\p{L}['’´])(?<!(?<!\\p{L})\\p{L}\\.)"
+        let after = "(?!\(word))(?!\(joiner))(?!['’´]\\p{L})(?!\\.\\p{L})(?!\\.\\s?\\p{L}\\.)(?!\\.(?<=(?<!\\p{L})\\p{L}\\.\\s\\p{L}\\.))"
         return text.precomposedStringWithCanonicalMapping.range(
             of: before + letter.precomposedStringWithCanonicalMapping + after, options: .regularExpression
         ) != nil
@@ -113,7 +113,7 @@ enum ResponseText {
         let token = Regex {
             ChoiceOf {
                 Regex { /-?\d+(?:[.,:\/]\d+)*/; ZeroOrMore { word } }
-                Regex { OneOrMore { word }; /(?:[.,:]\d+)+/; ZeroOrMore { word } }
+                Regex { OneOrMore { word }; /\d(?:[.,:]\d+)+/; ZeroOrMore { word } }
                 Regex { OneOrMore { word }; ZeroOrMore { "'"; OneOrMore { word } }; /[+#]*/ }
                 OneOrMore { unspaced }
             }
