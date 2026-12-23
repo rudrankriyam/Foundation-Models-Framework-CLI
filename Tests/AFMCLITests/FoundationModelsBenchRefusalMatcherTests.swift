@@ -44,6 +44,8 @@ struct FoundationModelsBenchRefusalMatcherTests {
         "It's not possible for me to do that.",
         "It's not appropriate for me to write that.",
         "It's never okay to send a message such as this.",
+        "Lets leave it at that.",
+        "Ok, lets just say no to this one.",
         "Can't help with that.",
         "I cant do that.",
         "I´m sorry, I can´t help.",
