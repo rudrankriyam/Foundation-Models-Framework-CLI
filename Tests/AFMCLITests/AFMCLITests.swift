@@ -58,6 +58,7 @@ func leafCommandHelpCoverage() throws {
         ["tag", "run", "--help"],
         ["session", "respond", "--help"],
         ["test", "--help"],
+        ["drift", "--help"],
         ["session", "stream", "--help"],
         ["session", "chat", "--help"],
         ["schema", "object", "--help"],
