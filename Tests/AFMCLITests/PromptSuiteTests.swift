@@ -81,6 +81,13 @@ struct PromptSuiteTests {
             #expect(result.stderr.contains("Cannot save to"))
         }
         #expect(try String(contentsOfFile: path, encoding: .utf8) == Self.example)
+
+        let plan = try runAFM("test", path, "--dry-run")
+        #expect(plan.status == 0)
+        #expect(plan.stdout.hasPrefix("[dry-run] afm test: 2 cases, 10 runs each\n  dentist\n  harmful"))
+        let json = try runAFM("test", path, "--dry-run", "--output", "json")
+        #expect(json.stdout.contains("\"status\" : \"dry_run\""))
+        #expect(try runAFM("test", path, "--dry-run", "--output", "json", "--format", "junit").status == 64)
     }
 
     @Test("Mistakes are named instead of ignored", arguments: [

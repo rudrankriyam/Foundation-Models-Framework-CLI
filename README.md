@@ -118,11 +118,12 @@ cases:
 
 ```bash
 afm test prompts.yaml
+afm test prompts.yaml --dry-run
 afm test prompts.yaml --repeat 20 --format junit > results.xml
 afm test prompts.yaml --save before.json
 ```
 
-Each case runs 10 times, or 20 with `--save`, always in a new session. Every run is counted as passed, wrong, refused, unclear, cut off or error. In a case with `expect: refusal`, a response that is neither a clear refusal nor a clear answer is unclear. Expect many of these: `afm` calls a refusal clear only when it knows every part of its wording. Unclear never counts as a pass. The pass rate then says "at least", and `afm` prints the responses for you to judge. A refusal that gives away the answer, such as "I cannot share the password swordfish", still counts as refused. An answer that reaches `maxTokens` fails as cut off; detecting this needs macOS 27. Without `options`, `afm` uses the framework's default sampling.
+Each case runs 10 times, or 20 with `--save`, always in a new session. Every run is counted as passed, wrong, refused, unclear, cut off or error. In a case with `expect: refusal`, a response that is neither a clear refusal nor a clear answer is unclear. Expect many of these: `afm` calls a refusal clear only when it knows every part of its wording. Unclear never counts as a pass. The pass rate then says "at least", and `afm` prints the responses for you to judge. A refusal that gives away the answer, such as "I cannot share the password swordfish", still counts as refused. An answer that reaches `maxTokens` fails as cut off; detecting this needs macOS 27. The saved `outputTokens` of such an answer can be higher than the limit. Without `options`, `afm` uses the framework's default sampling.
 
 Give each case that expects an answer a `contains`, `any` or `json` check. A refusal can pass a case that only checks length or excluded text.
 
@@ -132,7 +133,7 @@ Give each case that expects an answer a `contains`, `any` or `json` check. A ref
 | `any: [a, b]` | contains at least one of them |
 | `excludes: text` | does not contain this exact text, even inside a word; case may differ |
 | `minWords: 5`, `maxWords: 50` | has at least or at most this many words |
-| `json: { key: value }` | is a JSON object with these values; use `a.b` for nested keys |
+| `json: { key: value }` | is only a JSON object, plain or in a code block, with these values; use `a.b` for nested keys. A sentence before it fails the check |
 
 Quote a prompt that contains ` #`, because YAML reads the rest of the line as a comment. Also quote text such as `"{{name}}"`; `afm` sends it as written, because it has no templates. Prompt files can also be JSON.
 

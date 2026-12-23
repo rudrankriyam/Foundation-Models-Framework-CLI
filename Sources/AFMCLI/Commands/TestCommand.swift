@@ -44,10 +44,22 @@ struct TestCommand: AsyncParsableCommand {
     @Option(help: "Write the prompts and responses to a new file.")
     var save: String?
 
-    @Option(help: "Output format: text, json or junit.")
-    var format: Format = .text
+    @Option(help: "Output format: text, json or junit. Default: text. --output json works too.")
+    var format: Format?
+
+    @OptionGroup var options: GlobalCommandOptions
+
+    private var resolvedFormat: Format {
+        format ?? (options.output == .json ? .json : .text)
+    }
 
     func validate() throws {
+        if format != nil, options.output != nil {
+            throw ValidationError("Use either --format or --output")
+        }
+        if options.pretty, resolvedFormat != .json {
+            throw ValidationError("--pretty is only valid with JSON output")
+        }
         if let repeats, repeats < 1 {
             throw ValidationError("--repeat must be at least 1")
         }
@@ -56,6 +68,17 @@ struct TestCommand: AsyncParsableCommand {
     func run() async throws {
         let suite = try readingFiles { try PromptSuite.load(from: file) }
         let repeats = repeats ?? (save == nil ? 10 : 20)
+        let format = resolvedFormat
+        let plan = "\(suite.cases.count) \(suite.cases.count == 1 ? "case" : "cases"), \(repeats) runs each"
+        if options.dryRun {
+            let names = suite.cases.map(\.name)
+            try CLIOutput.emit(
+                payload: DryRun(cases: names, runs: repeats),
+                human: (["[dry-run] afm test: \(plan)"] + names.map { "  \($0)" }).joined(separator: "\n"),
+                options: CLIOutputOptions(format: format == .json ? .json : .text, pretty: true)
+            )
+            return
+        }
         do {
             if let save { try requireNewFile(at: save) }
             _ = try requireFoundationModelsAvailability()
@@ -63,17 +86,20 @@ struct TestCommand: AsyncParsableCommand {
             throw couldNotRun(error)
         }
 
-        if format == .text {
-            print("Running \(suite.cases.count) \(suite.cases.count == 1 ? "case" : "cases"), \(repeats) runs each")
-        }
         let environment = RunEnvironment(.current)
+        if format == .text {
+            print("Running \(plan)" + (options.verbose ? " on \(environment.summary)" : ""))
+            fflush(stdout)
+        }
         var runs: [[RunRecord]] = []
         var reports: [CaseReport] = []
         for item in suite.cases {
             var records: [RunRecord] = []
-            for _ in 0..<repeats {
+            for index in 1...repeats {
+                showProgress(of: item.name, run: index, of: repeats)
                 records.append(await respond(to: item.prompt, in: suite))
             }
+            if isatty(STDERR_FILENO) == 1 { fputs("\r\u{1B}[2K", stderr) }
             let report = CaseReport(item, runs: records, maxTokens: suite.options?.maxTokens)
             runs.append(records)
             reports.append(report)
@@ -104,6 +130,21 @@ struct TestCommand: AsyncParsableCommand {
             }
         }
         if !passed { throw ExitCode(1) }
+    }
+
+    private func showProgress(of name: String, run: Int, of repeats: Int) {
+        if isatty(STDERR_FILENO) == 1 {
+            fputs("\r\u{1B}[2K\(name.prefix(50)): run \(run) of \(repeats)", stderr)
+        } else if run == 1 {
+            fputs("\(name): \(repeats) runs\n", stderr)
+        }
+    }
+
+    private struct DryRun: Encodable {
+        let status = "dry_run"
+        let command = "test"
+        let cases: [String]
+        let runs: Int
     }
 
     private struct Payload: Encodable {

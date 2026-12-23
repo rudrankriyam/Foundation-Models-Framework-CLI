@@ -84,6 +84,13 @@ struct RunEnvironment: Codable, Equatable, Sendable {
         contextSize = fingerprint.contextSize
         locale = fingerprint.localeIdentifier
     }
+
+    var summary: String {
+        [
+            operatingSystem + (operatingSystemBuild.map { " (\($0))" } ?? ""),
+            device, modelVariant, contextSize.map { "context \($0)" }
+        ].compactMap(\.self).joined(separator: ", ")
+    }
 }
 
 struct RunRecord: Codable, Equatable, Sendable {
