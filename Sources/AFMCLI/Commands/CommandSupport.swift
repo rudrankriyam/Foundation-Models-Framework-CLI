@@ -387,6 +387,9 @@ enum HelpText {
     TOKEN COMMANDS
       token-count  Count prompt context with exact provenance and breakdowns.
 
+    TEST COMMANDS
+      test         Check that your prompts still work, and save runs to compare later.
+
     TAG COMMANDS
       tag          Try the content tagging system model.
 
@@ -411,6 +414,7 @@ enum HelpText {
       afm model guardrails
       afm token-count "What is Swift?"
       afm token-count -i @instructions.md --prompt @prompt.md --breakdown
+      afm test prompts.yaml --save before.json
       afm session respond --prompt "Summarize Foundation Models in one paragraph."
       afm session stream --prompt "Write a short poem about rain"
       afm session chat --message "Hello" --message "Now answer in French."

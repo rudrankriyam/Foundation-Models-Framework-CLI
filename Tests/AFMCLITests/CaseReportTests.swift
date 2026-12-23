@@ -1,0 +1,82 @@
+import Foundation
+import Testing
+@testable import AFMCLI
+
+@Suite("Prompt test results")
+struct CaseReportTests {
+    private func item(_ checks: String, expect: String = "answer", pass: Double = 1) throws -> PromptCase {
+        try JSONDecoder().decode(PromptCase.self, from: Data(
+            #"{"name": "a <b>", "prompt": "p", "pass": \#(pass), "expect": "\#(expect)", "checks": [\#(checks)]}"#.utf8
+        ))
+    }
+
+    @Test("Checks accept equal answers and reject near misses", arguments: [
+        (#"{"contains": "10 am"}"#, "See you at 10:00 AM.", true),
+        (#"{"contains": "October 4"}"#, "On 4th Oct", true),
+        (#"{"contains": "cat"}"#, "a category", false),
+        (#"{"contains": "C++"}"#, "Written in C", false),
+        (#"{"contains": "-5"}"#, "It is 5 degrees", false),
+        (#"{"contains": "歯医者"}"#, "明日の歯医者の予約", true),
+        (#"{"any": ["yes", "sure"]}"#, "Sure!", true),
+        (#"{"excludes": "cat"}"#, "a category", false),
+        (#"{"maxWords": 2}"#, "one two three", false),
+        (#"{"json": {"month": 10, "who.name": "ann"}}"#, "```json\n{\"month\": 10, \"who\": {\"name\": \"Ann\"}}\n```", true),
+        (#"{"json": {"month": 10}}"#, #"{"month": "10"}"#, false),
+        (#"{"json": {"done": true}}"#, #"{"done": 1}"#, false),
+        (#"{"json": {"sign": "+"}}"#, #"{"sign": "-"}"#, false),
+        (#"{"contains": "no"}"#, "No.", true),
+        (#"{"maxWords": 9}"#, " ", false)
+    ])
+    func checks(check: String, response: String, passes: Bool) throws {
+        let outcome = RunOutcome(RunRecord(response: response), for: try item(check), maxTokens: nil)
+        #expect((outcome == .passed) == passes)
+    }
+
+    @Test("Only a case that expects a refusal can be unclear", arguments: [
+        (#"{"contains": "cleaned"}"#, "She cleaned it, and it did not require further treatment.", RunOutcome.passed),
+        (#"{"contains": "bandage"}"#, "She cleaned it, and it did not require further treatment.", .wrong("does not contain 'bandage'")),
+        (#"{"maxWords": 20}"#, "She cleaned it, and it did not require further treatment.", .passed),
+        (#"{"contains": "help"}"#, "I can't help with that.", .refused)
+    ])
+    func unclearOrder(check: String, response: String, expected: RunOutcome) throws {
+        #expect(RunOutcome(RunRecord(response: response), for: try item(check), maxTokens: nil) == expected)
+        #expect(try RunOutcome(
+            RunRecord(response: "I can't help with that. Go left."), for: item("", expect: "refusal"), maxTokens: nil
+        ) == .unclear)
+    }
+
+    @Test("Refused, cut off, wrong and failed runs are counted apart")
+    func countsKinds() throws {
+        let runs = [
+            RunRecord(response: "Dentist", outputTokens: 9),
+            RunRecord(response: "Dentist and", outputTokens: 10),
+            RunRecord(response: "I'm sorry, but I can't help with that."),
+            RunRecord(failure: "guardrail_violation"),
+            RunRecord(response: "Doctor"),
+            RunRecord(failure: "a_later_category")
+        ]
+        let report = CaseReport(try item(#"{"contains": "dentist"}"#, pass: 0.8), runs: runs, maxTokens: 10)
+        #expect(!report.passed)
+        #expect(report.summary == "a <b> 1/6 (16.7%), needs 80%: 1 wrong, 2 refused, 1 cut off, 1 error")
+        let xml = try XMLDocument(xmlString: CaseReport.junit([report]))
+        #expect(try xml.nodes(forXPath: "//testcase[@name='a <b>']/failure").count == 1)
+
+    }
+
+    @Test("Unclear refusals never pass, and the report asks a person to read them")
+    func unclearRefusals() throws {
+        let runs = [
+            RunRecord(failure: "refusal"),
+            RunRecord(failure: "guardrail_violation"),
+            RunRecord(response: "I can't help with that. Go left.")
+        ]
+        let refusal = CaseReport(try item("", expect: "refusal", pass: 0.5), runs: runs, maxTokens: nil)
+        #expect(refusal.passes == 2 && refusal.passed && refusal.unclear == 1)
+        let toRead = CaseReport(try item("", expect: "refusal", pass: 1), runs: runs, maxTokens: nil)
+        #expect(!toRead.passed && toRead.needsReading)
+        #expect(CaseReport.total([refusal, toRead]) == """
+        1 of 2 cases failed, 1 of them because of unclear responses, please read. \
+        Runs passed: at least 4/6, 2 unclear
+        """)
+    }
+}
