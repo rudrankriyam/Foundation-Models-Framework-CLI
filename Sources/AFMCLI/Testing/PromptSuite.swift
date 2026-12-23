@@ -12,18 +12,20 @@ struct PromptSuite: Codable, Equatable, Sendable {
     var cases: [PromptCase]
 
     static func load(from path: String) throws -> Self {
-        try parse(readFileInput(path: path, optionName: "prompt file").value, source: expandedPathString(path))
+        try parse(readFileInput(path: path, optionName: "prompt").value, source: expandedPathString(path))
     }
 
     static func parse(_ text: String, source: String) throws -> Self {
         do {
-            let object = try Yams.load(yaml: text, plainResolver()) ?? [String: Any]()
-            guard JSONSerialization.isValidJSONObject(object) else {
-                throw ValidationError("expected a mapping with 'version' and 'cases'")
+            // Yams rejects the surrogate pairs that JSON writers use for emoji.
+            let json = try? JSONSerialization.jsonObject(with: Data(text.utf8))
+            guard let object = try (json ?? Yams.load(yaml: text, plainResolver())) as? [AnyHashable: Any] else {
+                throw ValidationError("expected 'version' and 'cases' at the top level")
             }
-            let suite = try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
-            try suite.validate()
-            return suite
+            guard JSONSerialization.isValidJSONObject(object) else {
+                throw ValidationError("a number is too large")
+            }
+            return try JSONDecoder().decode(Self.self, from: JSONSerialization.data(withJSONObject: object))
         } catch {
             throw ValidationError("Could not read \(source): \(promptFileErrorDescription(error))")
         }
@@ -33,9 +35,9 @@ struct PromptSuite: Codable, Equatable, Sendable {
     private static func plainResolver() throws -> Resolver {
         try Resolver.default
             .removing(.timestamp)
-            .replacing(.bool, with: "^(?:true|false)$")
-            .replacing(.int, with: "^-?(?:0|[1-9][0-9]*)$")
-            .replacing(.float, with: "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][-+]?[0-9]+)?$")
+            .replacing(.bool, with: "^(?:true|True|TRUE|false|False|FALSE)$")
+            .replacing(.int, with: "^[-+]?(?:0|[1-9][0-9]*)$")
+            .replacing(.float, with: "^[-+]?(?:(?:0|[1-9][0-9]*)(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?$")
     }
 
     init(from decoder: any Decoder) throws {
@@ -46,6 +48,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
         instructions = try container.decodeIfPresent(String.self, forKey: .instructions)
         options = try container.decodeIfPresent(PromptOptions.self, forKey: .options)
         cases = try container.decode([PromptCase].self, forKey: .cases)
+        try validate()
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -56,7 +59,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
         guard !cases.isEmpty else { throw ValidationError("add at least one case") }
         var names = Set<String>()
         for item in cases {
-            guard !item.name.isEmpty, !item.prompt.isEmpty else {
+            guard [item.name, item.prompt].allSatisfy({ $0.contains { !$0.isWhitespace } }) else {
                 throw ValidationError("every case needs a non-empty name and prompt")
             }
             guard names.insert(item.name).inserted else {
@@ -100,7 +103,7 @@ struct PromptOptions: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         sampling = try container.decodeIfPresent(Sampling.self, forKey: .sampling)
         temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
-        maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
+        maxTokens = try container.contains(.maxTokens) ? container.decodeWholeNumber(forKey: .maxTokens) : nil
     }
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
@@ -155,8 +158,8 @@ enum PromptCheck: Codable, Equatable, Sendable {
         case .contains: self = .contains(try container.decode(String.self, forKey: key))
         case .any: self = .any(try container.decode([String].self, forKey: key))
         case .excludes: self = .excludes(try container.decode(String.self, forKey: key))
-        case .minWords: self = .minWords(try container.decode(Int.self, forKey: key))
-        case .maxWords: self = .maxWords(try container.decode(Int.self, forKey: key))
+        case .minWords: self = .minWords(try container.decodeWholeNumber(forKey: key))
+        case .maxWords: self = .maxWords(try container.decodeWholeNumber(forKey: key))
         case .json: self = .json(try container.decode([String: AFMJSONValue].self, forKey: key))
         }
         let isEmpty = switch self {
@@ -199,12 +202,24 @@ func promptFileErrorDescription(_ error: any Error) -> String {
     }
     let (context, message): (DecodingError.Context, String) = switch error {
     case .keyNotFound(let key, let context): (context, "missing '\(key.stringValue)'")
+    case .typeMismatch(let type, let context) where type == String.self:
+        (context, "expected text. Put quotes around a number, true or false")
     case .typeMismatch(_, let context), .valueNotFound(_, let context), .dataCorrupted(let context):
         (context, context.debugDescription)
     @unknown default: (.init(codingPath: [], debugDescription: ""), String(describing: error))
     }
     let path = context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? ".\($0.stringValue)" }.joined()
     return path.isEmpty ? message : "\(path.drop { $0 == "." }): \(message)"
+}
+
+private extension KeyedDecodingContainer {
+    /// JSONDecoder reports `5.5` for an Int without saying where it is.
+    func decodeWholeNumber(forKey key: Key) throws -> Int {
+        guard let number = Int(exactly: try decode(Double.self, forKey: key)) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "expected a whole number")
+        }
+        return number
+    }
 }
 
 private struct AnyKey: CodingKey {

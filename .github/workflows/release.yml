@@ -46,7 +46,7 @@ jobs:
           rm -rf .build-release release
           mkdir -p release
           swift build -c release --arch arm64 --arch x86_64 --product afm --scratch-path .build-release
-          cp .build-release/apple/Products/Release/afm "release/afm_${VERSION}_macOS_universal"
+          cp "$(swift build -c release --arch arm64 --arch x86_64 --product afm --scratch-path .build-release --show-bin-path)/afm" "release/afm_${VERSION}_macOS_universal"
           chmod +x "release/afm_${VERSION}_macOS_universal"
 
       - name: Detect signing configuration
