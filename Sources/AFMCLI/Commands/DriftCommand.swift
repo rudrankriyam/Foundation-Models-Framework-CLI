@@ -56,8 +56,8 @@ struct DriftCommand: ParsableCommand {
         }
         if report.hasChanged {
             show("\nSomething changed.")
-        } else if let neededRuns = report.neededRuns {
-            show("\nCannot tell: too few runs. Save both files with --repeat \(neededRuns) or more.")
+        } else if let advice = report.tooFewRuns {
+            show("\nCannot tell: too few runs. \(advice)")
             throw ExitCode(2)
         } else if !report.wording.isEmpty {
             let count = report.wording.count

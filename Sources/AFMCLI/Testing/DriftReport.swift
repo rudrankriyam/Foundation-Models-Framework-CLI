@@ -10,7 +10,7 @@ struct DriftReport {
     private(set) var skipped: [String] = []
     private(set) var limit: String?
     /// Set when even a drop from every run to none would not count.
-    private(set) var neededRuns: Int?
+    private(set) var tooFewRuns: String?
     private(set) var ignoresCutOff = false
 
     var hasChanged: Bool { !certain.isEmpty || !likely.isEmpty }
@@ -79,10 +79,13 @@ struct DriftReport {
     /// Greedy repeats are near-copies, not independent samples, so no test of chance applies.
     private mutating func compareGreedy(_ pairs: [Pair], maxTokens: Int?) {
         for pair in pairs {
-            guard Self.commonest(pair.before).isDisjoint(with: Self.commonest(pair.after)) else { continue }
             let before = CaseReport(pair.item, runs: pair.before, maxTokens: maxTokens)
             let after = CaseReport(pair.item, runs: pair.after, maxTokens: maxTokens)
-            if before.passed == after.passed {
+            if !Self.commonest(pair.before).isDisjoint(with: Self.commonest(pair.after)) {
+                if before.passed != after.passed {
+                    unclear.append("\(before.summary), now \(after.summary). The most common output is the same")
+                }
+            } else if before.passed == after.passed {
                 wording.append("\(after.name): output changed, but it still \(after.passed ? "passes" : "fails")")
             } else {
                 certain.append("\(after.name): output changed, passed \(CaseReport.passRate(before.passes, of: before.runs, unclear: before.unclear)), now \(after.summary)")
@@ -125,8 +128,14 @@ struct DriftReport {
         }
         let (old, new) = (pairs[0].before.count, pairs[0].after.count)
         limit = Self.limit(cases: pairs.count, before: old, after: new)
-        if limit == nil {
-            neededRuns = (1...).first { Self.limit(cases: pairs.count, before: $0, after: $0) != nil }
+        guard limit == nil else { return }
+        // The earlier file cannot be saved again after an update, so first look for a way that keeps it.
+        if let runs = stride(from: new, through: 200, by: 1).first(where: { Self.limit(cases: pairs.count, before: old, after: $0) != nil }) {
+            tooFewRuns = "Save the later file again with --repeat \(runs) or more."
+        } else {
+            let runs = (1...).first { Self.limit(cases: pairs.count, before: $0, after: $0) != nil } ?? old
+            tooFewRuns = "The earlier file has only \(old) \(old == 1 ? "run" : "runs") per case. It cannot be saved again after a macOS update, "
+                + "so use --repeat \(runs) or more next time."
         }
     }
 

@@ -159,7 +159,7 @@ afm drift before.json after.json
 - **Moved, but could be chance:** save both runs with a higher `--repeat` to find out.
 - **Same pass rate, different failures:** for example, wrong answers became refusals. This is not counted as a change.
 
-The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing.
+The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing. If the most common output is the same but the case starts or stops passing, it is listed as could be chance.
 
 Cases whose prompt, instructions, options or checks differ are skipped and named. A run that ended in an error counts as not passed, so when a case shows errors, check first whether the Mac was busy. Different wording is never a change by itself; `--verbose` shows it. The context size differs between macOS 26 and 27, so comparing those two always reports a change.
 
