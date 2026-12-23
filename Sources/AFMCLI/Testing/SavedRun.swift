@@ -8,15 +8,18 @@ struct SavedRun: Codable, Equatable, Sendable {
     let version: Int
     /// False when the test was stopped early. The last cases then have fewer runs, or none.
     let complete: Bool
+    /// How many runs each case was meant to have.
+    let repeats: Int
     let environment: RunEnvironment
     let suite: PromptSuite
     /// One list per case in `suite`, holding one record per repeat.
     let runs: [[RunRecord]]
     private(set) var note: String?
 
-    init(environment: RunEnvironment, suite: PromptSuite, runs: [[RunRecord]], complete: Bool = true) {
+    init(environment: RunEnvironment, suite: PromptSuite, runs: [[RunRecord]], repeats: Int? = nil, complete: Bool = true) {
         version = Self.currentVersion
         self.complete = complete
+        self.repeats = repeats ?? runs.first?.count ?? 0
         self.environment = environment
         self.suite = suite
         self.runs = runs
@@ -34,8 +37,9 @@ struct SavedRun: Codable, Equatable, Sendable {
         suite = try container.decode(PromptSuite.self, forKey: .suite)
         runs = try container.decode([[RunRecord]].self, forKey: .runs)
         note = try container.decodeIfPresent(String.self, forKey: .note)
-        guard runs.count == suite.cases.count, let repeats = runs.first?.count, repeats > 0,
-              runs.allSatisfy({ $0.count == repeats || (!complete && $0.count < repeats) }),
+        repeats = try container.decodeIfPresent(Int.self, forKey: .repeats) ?? runs.first?.count ?? 0
+        guard runs.count == suite.cases.count, repeats > 0,
+              runs.allSatisfy({ [repeats, complete] in $0.count == repeats || (!complete && $0.count < repeats) }),
               runs.joined().allSatisfy({ ($0.response == nil) != ($0.failure == nil) }) else {
             throw ValidationError("the saved run is incomplete")
         }
@@ -58,8 +62,8 @@ struct SavedRun: Codable, Equatable, Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(self)
+        let partial = destination.deletingLastPathComponent().appending(path: ".afm-\(UUID().uuidString)").path
         do {
-            let partial = destination.deletingLastPathComponent().appending(path: ".afm-\(UUID().uuidString)").path
             defer { unlink(partial) }
             try Self.writeNewFile(data, at: partial)
             if renamex_np(partial, destination.path, UInt32(RENAME_EXCL)) != 0 {
@@ -70,7 +74,8 @@ struct SavedRun: Codable, Equatable, Sendable {
         } catch {
             let temporary = FileManager.default.temporaryDirectory.appending(path: "afm-\(UUID().uuidString).json").path
             guard (try? Self.writeNewFile(data, at: temporary)) != nil else { throw error }
-            throw ValidationError("\(promptFileErrorDescription(error)). The run is kept in \(temporary)")
+            let reason = promptFileErrorDescription(error).replacing(partial, with: destination.path)
+            throw ValidationError("\(reason). The run is kept in \(temporary)")
         }
     }
 

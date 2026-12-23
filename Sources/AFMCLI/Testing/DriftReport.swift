@@ -62,7 +62,7 @@ struct DriftReport {
                 skipped.append("\(item.name): the instructions or options differ")
             } else if oldItem != item {
                 skipped.append("\(item.name): the prompt or checks differ")
-            } else if oldRuns.count < before.runs[0].count || runs.count < after.runs[0].count {
+            } else if oldRuns.count < before.repeats || runs.count < after.repeats {
                 skipped.append("\(item.name): the test was stopped before all its runs finished")
             } else {
                 pairs.append(Pair(item: item, before: oldRuns, after: runs))

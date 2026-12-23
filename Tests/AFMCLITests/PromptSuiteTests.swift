@@ -53,6 +53,7 @@ struct PromptSuiteTests {
         defer { try? FileManager.default.removeItem(atPath: taken) }
         for destination in [taken, NSTemporaryDirectory() + "afm-missing-\(UUID().uuidString)/run.json"] {
             let error = try #require(#expect(throws: (any Error).self) { try run.write(to: destination) })
+            #expect("\(error)".contains(destination))
             let path = try #require("\(error)".components(separatedBy: "The run is kept in ").last)
             defer { try? FileManager.default.removeItem(atPath: path) }
             #expect(try SavedRun.load(from: path) == run)
