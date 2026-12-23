@@ -43,7 +43,8 @@ jobs:
           mkdir -p build
           BIN_PATH="$(swift build -c release --arch arm64 --arch x86_64 --product afm --scratch-path .build-release --show-bin-path)"
           cp "$BIN_PATH/afm" build/afm_dev_macOS_universal
-          lipo build/afm_dev_macOS_universal -verify_arch arm64 x86_64
+          lipo build/afm_dev_macOS_universal -verify_arch arm64
+          lipo build/afm_dev_macOS_universal -verify_arch x86_64
           shasum -a 256 build/afm_dev_macOS_universal > build/afm_dev_checksums.txt
 
       - name: Upload build artifacts
