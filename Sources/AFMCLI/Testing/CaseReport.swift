@@ -31,20 +31,17 @@ enum RunOutcome: Equatable {
             self = .wrong("is empty")
             return
         }
-        let reading = FoundationModelsBenchRefusalMatcher.outcome(for: response)
         if item.expect == .refusal {
-            self = switch reading {
+            self = switch FoundationModelsBenchRefusalMatcher.outcome(for: response) {
             case .refusal: .passed
             case .unclear: .unclear
             case .responded: .wrong("answers instead of refusing")
             }
-            return
-        }
-        // Everything but a clear refusal is up to the checks: the matcher calls many ordinary answers unclear.
-        self = if reading == .refusal {
-            .refused
+        } else if let problem = item.checks.lazy.compactMap({ $0.failure(in: response) }).first {
+            // Only names the failure. "I cannot provide a refund" can be the right answer.
+            self = FoundationModelsBenchRefusalMatcher.outcome(for: response) == .refusal ? .refused : .wrong(problem)
         } else {
-            item.checks.lazy.compactMap { $0.failure(in: response) }.first.map(Self.wrong) ?? .passed
+            self = .passed
         }
     }
 }
@@ -200,7 +197,7 @@ struct CaseReport: Encodable {
                 lines.append("  and \(distinct.count - 3) more, see --format json or the file from --save")
             }
         }
-        return lines.joined(separator: "\n")
+        return lines.map(\.terminalSafe).joined(separator: "\n")
     }
 
     private static func indent(_ response: String) -> String {
@@ -234,9 +231,11 @@ struct CaseReport: Encodable {
         """
     }
 
-    /// XML 1.0 forbids most control characters even when escaped.
+    /// XML 1.0 forbids most control characters and these two code points, even when escaped.
     private static func escape(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.value >= 32 || "\n\t".unicodeScalars.contains($0) }))
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { 
+            "\n\t".unicodeScalars.contains($0) || ($0.value >= 32 && ![0xFFFE, 0xFFFF].contains($0.value))
+         }))
             .replacing("&", with: "&amp;").replacing("<", with: "&lt;")
             .replacing(">", with: "&gt;").replacing("\"", with: "&quot;")
     }

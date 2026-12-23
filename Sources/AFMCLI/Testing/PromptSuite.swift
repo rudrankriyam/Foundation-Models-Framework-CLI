@@ -12,7 +12,9 @@ struct PromptSuite: Codable, Equatable, Sendable {
     var cases: [PromptCase]
 
     static func load(from path: String) throws -> Self {
-        try parse(readTextFile(path: path, optionName: "prompt"), source: expandedPathString(path))
+        let size = try? FileManager.default.attributesOfItem(atPath: expandedPathString(path))[.size] as? Int
+        guard size ?? 0 <= 10_000_000 else { throw ValidationError("The prompt file is larger than 10 MB") }
+        return try parse(readTextFile(path: path, optionName: "prompt"), source: expandedPathString(path))
     }
 
     static func parse(_ text: String, source: String) throws -> Self {
@@ -33,19 +35,25 @@ struct PromptSuite: Codable, Equatable, Sendable {
     }
 
     /// Yams crashes on a list or mapping used as a key, which is how YAML reads an unquoted `{{name}}`.
+    /// It also copies what an alias points to at every use, so nested aliases can fill the memory.
     private static func loadYAML(_ text: String) throws -> Any? {
-        func requirePlainKeys(_ node: Node) throws {
+        var count = 0
+        func checkValues(_ node: Node) throws {
+            count += 1
+            guard count <= 100_000 else {
+                throw ValidationError("more than 100,000 values. Aliases such as *name repeat everything they point to")
+            }
             for (key, value) in node.mapping ?? [:] {
                 guard key.scalar != nil else {
                     let place = key.mark.map { "line \($0.line): " } ?? ""
                     throw ValidationError("\(place)a key must be plain text. Put quotes around text such as {{name}}")
                 }
-                try requirePlainKeys(value)
+                try checkValues(value)
             }
-            try node.sequence?.forEach(requirePlainKeys)
+            try node.sequence?.forEach(checkValues)
         }
         guard let node = try Yams.compose(yaml: text, plainResolver()) else { return nil }
-        try requirePlainKeys(node)
+        try checkValues(node)
         return node.any
     }
 
@@ -79,6 +87,9 @@ struct PromptSuite: Codable, Equatable, Sendable {
         for item in cases {
             guard [item.name, item.prompt].allSatisfy({ $0.contains { !$0.isWhitespace } }) else {
                 throw ValidationError("every case needs a non-empty name and prompt")
+            }
+            guard item.name == item.name.terminalSafe, !item.name.contains(where: \.isNewline) else {
+                throw ValidationError("a case name contains line breaks or control characters")
             }
             guard names.insert(item.name).inserted else {
                 throw ValidationError("case name '\(item.name)' is used twice")
@@ -215,7 +226,20 @@ func requireVersion(_ version: Int, supported: Int, of file: String) throws {
     }
 }
 
+extension String {
+    /// Without the characters that move the cursor or reorder text, so that a file cannot fake a result line.
+    var terminalSafe: String {
+        String(String.UnicodeScalarView(unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !($0.properties.generalCategory == .control || $0.properties.isBidiControl)
+        }))
+    }
+}
+
 func promptFileErrorDescription(_ error: any Error) -> String {
+    rawPromptFileErrorDescription(error).terminalSafe
+}
+
+private func rawPromptFileErrorDescription(_ error: any Error) -> String {
     guard let error = error as? DecodingError else {
         return (error as? ValidationError)?.message ?? String(describing: error)
     }

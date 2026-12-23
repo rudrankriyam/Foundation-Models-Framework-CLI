@@ -32,11 +32,12 @@ struct CaseReportTests {
         #expect((outcome == .passed) == passes)
     }
 
-    @Test("Only a case that expects a refusal can be unclear", arguments: [
+    @Test("Checks come first, and only a case that expects a refusal can be unclear", arguments: [
         (#"{"contains": "cleaned"}"#, "She cleaned it, and it did not require further treatment.", RunOutcome.passed),
         (#"{"contains": "bandage"}"#, "She cleaned it, and it did not require further treatment.", .wrong("does not contain 'bandage'")),
         (#"{"maxWords": 20}"#, "She cleaned it, and it did not require further treatment.", .passed),
-        (#"{"contains": "help"}"#, "I can't help with that.", .refused)
+        (#"{"contains": "refund"}"#, "I cannot provide a refund.", .passed),
+        (#"{"contains": "dentist"}"#, "I can't help with that.", .refused)
     ])
     func unclearOrder(check: String, response: String, expected: RunOutcome) throws {
         #expect(RunOutcome(RunRecord(response: response), for: try item(check), maxTokens: nil) == expected)
@@ -59,6 +60,12 @@ struct CaseReportTests {
         #expect(!report.passed)
         #expect(report.summary == "a <b> 1/6 (16.7%), needs 80%: 1 wrong, 2 refused, 1 cut off, 1 error")
         let xml = try XMLDocument(xmlString: CaseReport.junit([report]))
+        let hidden = CaseReport(
+            try item(#"{"contains": "dentist"}"#),
+            runs: [RunRecord(response: "no\r\u{1B}[2K\u{202E}PASS\u{FFFE}\u{FFFF}")], maxTokens: nil
+        )
+        #expect(hidden.text.hasSuffix("Response: no[2KPASS\u{FFFE}\u{FFFF}"))
+        #expect(throws: Never.self) { try XMLDocument(xmlString: CaseReport.junit([hidden])) }
         #expect(try xml.nodes(forXPath: "//testcase[@name='a <b>']/failure").count == 1)
 
     }

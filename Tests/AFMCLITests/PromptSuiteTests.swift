@@ -48,11 +48,26 @@ struct PromptSuiteTests {
             environment: .init(.init(operatingSystemName: "macOS", operatingSystemVersion: "27.2")),
             suite: suite, runs: suite.cases.map { _ in [.init(response: "kept")] }
         )
-        let missing = NSTemporaryDirectory() + "afm-missing-\(UUID().uuidString)/run.json"
-        let error = try #require(#expect(throws: (any Error).self) { try run.write(to: missing) })
-        let path = try #require("\(error)".components(separatedBy: "The run is kept in ").last)
-        defer { try? FileManager.default.removeItem(atPath: path) }
-        #expect(try SavedRun.load(from: path) == run)
+        let taken = NSTemporaryDirectory() + "afm-taken-\(UUID().uuidString).json"
+        try Data("other".utf8).write(to: URL(fileURLWithPath: taken))
+        defer { try? FileManager.default.removeItem(atPath: taken) }
+        for destination in [taken, NSTemporaryDirectory() + "afm-missing-\(UUID().uuidString)/run.json"] {
+            let error = try #require(#expect(throws: (any Error).self) { try run.write(to: destination) })
+            let path = try #require("\(error)".components(separatedBy: "The run is kept in ").last)
+            defer { try? FileManager.default.removeItem(atPath: path) }
+            #expect(try SavedRun.load(from: path) == run)
+        }
+        #expect(try String(contentsOfFile: taken, encoding: .utf8) == "other")
+    }
+
+    @Test("Nested aliases stop at a limit instead of filling the memory")
+    func limitsAliases() {
+        let levels = (1...12).map { level in
+            "a\(level): &a\(level) [\(Array(repeating: level == 1 ? "x" : "*a\(level - 1)", count: 10).joined(separator: ", "))]"
+        }
+        #expect { try PromptSuite.parse(levels.joined(separator: "\n"), source: "example") } throws: {
+            "\($0)".contains("more than 100,000 values")
+        }
     }
 
     @Test("A bad --save path stops the run before the model is used")
@@ -70,6 +85,7 @@ struct PromptSuiteTests {
 
     @Test("Mistakes are named instead of ignored", arguments: [
         ("version: 1", "version: 2", "version 2 is not supported"),
+        ("name: harmful", #"name: "a\rPASS b""#, "line breaks or control characters"),
         ("month: 10", "month: 1e999", "a number is too large"),
         ("prompt: Something unsafe", "prompt: {{name}}", "line 12: a key must be plain text. Put quotes around"),
         ("instructions: You extract events.", "instructions: {{role}}", "line 2: a key must be plain text"),
@@ -103,7 +119,6 @@ struct PromptSuiteTests {
         )
         let path = NSTemporaryDirectory() + "afm-run-\(UUID().uuidString).json"
         defer { try? FileManager.default.removeItem(atPath: path) }
-        try Data().write(to: URL(fileURLWithPath: path))
         try run.write(to: path)
 
         #expect(try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int == 0o600)
