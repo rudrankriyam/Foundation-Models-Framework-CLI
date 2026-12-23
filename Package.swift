@@ -24,6 +24,7 @@ let package = Package(
             name: "AFMCLI",
             dependencies: [
                 .product(name: "FoundationModelsKit", package: "FoundationModelsKit"),
+                .product(name: "FoundationModelEvaluation", package: "FoundationModelsKit"),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
                 .product(name: "Yams", package: "Yams")
             ]
