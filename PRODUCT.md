@@ -13,17 +13,16 @@ behavior on their Mac.
 
 ## Product Purpose
 
-`afm` is becoming a private test lab for Apple's on-device model. macOS's own
+`afm` is a private test lab for Apple's on-device model. macOS's own
 `fm` command already covers talking to the model. `afm` works next to it and
 answers what `fm` does not: do my prompts still work, and what did a macOS
 update change?
 
-Two commands are planned for this and are not available yet: `afm test`, to
-check prompts against the results a developer expects, and `afm drift`, to
-compare saved runs from two macOS versions. Prompts and responses stay on the
-Mac.
+Two commands do this: `afm test` checks prompts against the results a developer
+expects, and `afm drift` compares saved runs from two macOS versions. Prompts
+and responses stay on the Mac.
 
-Today `afm` offers scriptable JSON output, token budgets, and file-backed
+`afm` also offers scriptable JSON output, token budgets, and file-backed
 schemas and tools.
 
 Success means the operator can quickly see what is runnable, run a prompt, and

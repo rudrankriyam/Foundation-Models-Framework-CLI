@@ -145,6 +145,26 @@ Pressing Ctrl-C keeps nothing so far. A single answer has no time limit. When ev
 
 Exit codes: 0 every case passed, 1 a case failed, 2 the tests could not run, 64 the prompt file or an option is wrong.
 
+### After a macOS update
+
+```bash
+afm test prompts.yaml --save after.json
+afm drift before.json after.json
+```
+
+`drift` compares two saved runs from Macs and reports:
+
+- **Changed:** context size, model variant, or the input tokens of an unchanged prompt.
+- **Likely changed:** a case passes more or less often than chance explains (Fisher's exact test, corrected for the number of cases).
+- **Moved, but could be chance:** save both runs with a higher `--repeat` to find out.
+- **Same pass rate, different failures:** for example, wrong answers became refusals. This is not counted as a change.
+
+The last line says how large a drop the runs could detect. With 20 runs per case and 5 cases, a prompt that always passed must fall to 13/20. With `sampling: greedy` or `temperature: 0`, repeats are near-copies, so `drift` compares the most common output instead, and counts a different one as a change only when the case starts or stops passing.
+
+Cases whose prompt, instructions, options or checks differ are skipped and named. A run that ended in an error counts as not passed, so when a case shows errors, check first whether the Mac was busy. Different wording is never a change by itself; `--verbose` shows it. The context size differs between macOS 26 and 27, so comparing those two always reports a change.
+
+Exit codes: 0 no change found, 1 something changed, 2 too few runs to tell, 64 a file cannot be read or nothing can be compared.
+
 ## Sessions
 
 Use `session` for one-shot prompting, streaming, and shared-context conversations.

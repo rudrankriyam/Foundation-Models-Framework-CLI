@@ -389,6 +389,7 @@ enum HelpText {
 
     TEST COMMANDS
       test         Check that your prompts still work, and save runs to compare later.
+      drift        Compare saved runs from before and after a macOS update.
 
     TAG COMMANDS
       tag          Try the content tagging system model.
@@ -415,6 +416,7 @@ enum HelpText {
       afm token-count "What is Swift?"
       afm token-count -i @instructions.md --prompt @prompt.md --breakdown
       afm test prompts.yaml --save before.json
+      afm drift before.json after.json
       afm session respond --prompt "Summarize Foundation Models in one paragraph."
       afm session stream --prompt "Write a short poem about rain"
       afm session chat --message "Hello" --message "Now answer in French."
