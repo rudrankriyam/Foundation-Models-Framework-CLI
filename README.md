@@ -1,14 +1,17 @@
 # Foundation Models Framework CLI
 
-`afm` is a Swift command-line tool for working with Apple's Foundation Models framework from the terminal, scripts, local servers, and agent workflows.
+`afm` is a Swift command-line tool for working with Apple's Foundation Models framework from the terminal, scripts, and agent workflows.
 
-Use it to check runtime availability, try prompts, stream responses, count tokens, run structured-output flows, validate tools, export transcripts, and serve local chat-compatible endpoints.
+Use it to check runtime availability, try prompts, stream responses, count tokens, run structured-output flows, validate tools, and export transcripts.
 
-The CLI is a standalone package. It depends on [FoundationModelsKit](https://github.com/rryam/FoundationModelsKit) for the core Foundation Models helpers, while the server runtime (`AFMServer`) now lives in this repo alongside the `afm` developer tool.
+The CLI is a standalone package. It depends on [FoundationModelsKit](https://github.com/rryam/FoundationModelsKit) for the core Foundation Models helpers.
 
-Apple's native `fm` tool remains the system-owned interface. `afm` complements it with scriptable JSON output, request validation, and local OpenAI-style chat endpoints.
+Apple's native `fm` tool remains the system-owned interface. `afm` complements it with scriptable JSON output, file-backed tools, and token budgets.
 
 `afm bridge` was removed because Foundation Lab no longer hosts it. On macOS 27, use `fm respond --model pcc` for Private Cloud Compute.
+
+`afm serve` was removed too. On macOS 27, use Apple's `fm serve`.
+Version 0.2.0 is the last `afm` release with a server.
 
 ## Requirements
 
@@ -18,7 +21,7 @@ Apple's native `fm` tool remains the system-owned interface. `afm` complements i
 - Apple Silicon with Apple Intelligence for live on-device model execution
 - OS 27 and the right entitlement state for Private Cloud Compute checks
 
-File-based workflows, dry runs, schema inspection, token estimates, tool validation, and server request validation are useful even when live model execution is unavailable. `afm` reports PCC availability but cannot run prompts on it.
+File-based workflows, dry runs, schema inspection, token estimates, and tool validation are useful even when live model execution is unavailable. `afm` reports PCC availability but cannot run prompts on it.
 
 ## Build
 
@@ -57,8 +60,6 @@ afm session stream --prompt "Write a short poem about rain."
 afm session chat --message "Hello" --message "Now answer in French."
 afm schema run typed-person --input "Alex Rivera is a designer in Berlin."
 afm tool inspect --tool demo-weather
-afm serve
-afm serve --ui
 ```
 
 ## Runtime Checks
@@ -146,47 +147,6 @@ afm session respond --prompt "Use the bundled weather sample." --tool demo-weath
 ```
 
 Bare tool identifiers resolve through `--tool-dir`, which defaults to `.afm/tools`.
-
-## Local Server
-
-`afm serve` exposes local Foundation Models-compatible chat endpoints over TCP or a Unix-domain socket. This is the direct local service path for the current process.
-
-```bash
-afm serve
-afm serve --ui
-afm serve --ui --trace-dir ~/.afm/traces
-afm serve --host 127.0.0.1 --port 4815
-afm serve --socket ~/.afm/bridge.sock
-```
-
-The server validates request shape, authentication, loopback binding, body limits, tool schemas, structured response formats, streaming, and cancellation paths before model work runs.
-
-### Browser Workbench
-
-Use `afm serve --ui` when you want a local browser control plane for Codex, Cursor, or another agent running on the same Mac.
-
-```bash
-afm serve --ui
-open http://127.0.0.1:1976
-```
-
-If the server uses `--token` or `AFM_SERVER_TOKEN`, open the workbench with the
-token in the URL fragment so the browser can attach bearer headers to local API
-calls without sending the token while loading the HTML shell:
-
-```bash
-open 'http://127.0.0.1:1976/#token=YOUR_TOKEN'
-```
-
-The workbench serves:
-
-- `/` and `/workbench`: a local browser UI for model status, prompt runs, snippets, and traces.
-- `/api/workbench/status`: direct runtime, PCC quota, signed bridge, and trace-directory status.
-- `/api/workbench/snippets`: copyable curl, JavaScript, and Codex walkthrough snippets.
-- `/api/workbench/traces`: recent saved run summaries from `~/.afm/traces`.
-- `/api/workbench/chat`: a JSON wrapper around the direct local server or signed bridge chat path.
-
-`--ui` requires TCP because browsers cannot open Unix-domain sockets. PCC runs still use the signed Foundation Lab bridge; the workbench only makes that boundary visible and easier to drive from a browser.
 
 ## Release
 
