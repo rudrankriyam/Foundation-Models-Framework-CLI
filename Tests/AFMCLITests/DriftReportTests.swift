@@ -55,7 +55,7 @@ struct DriftReportTests {
         let seven = Array(repeating: 5, count: 7)
         #expect(try DriftReport(before: run(seven, of: 5), after: run(seven, of: 5)).tooFewRuns?.contains("later file again with --repeat 6") == true)
         let twenty = Array(repeating: 1, count: 20)
-        #expect(try DriftReport(before: run(twenty, of: 1), after: run(twenty, of: 1)).tooFewRuns?.contains("earlier file has only 1") == true)
+        #expect(try DriftReport(before: run(twenty, of: 1), after: run(twenty, of: 1)).tooFewRuns?.contains("more than 200 runs") == true)
     }
 
     @Test("Greedy runs compare outputs instead of using a test of chance", arguments: [

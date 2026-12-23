@@ -26,8 +26,14 @@ enum RunOutcome: Equatable {
             self = .cutOff
             return
         }
-        let text = response.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
-        guard !text.isEmpty else {
+        // "?" can be the right answer, but only a check that names it can tell.
+        let namesText = item.checks.contains {
+            switch $0 {
+            case .contains, .any: true
+            default: false
+            }
+        }
+        guard response.contains(where: { !$0.isWhitespace && (namesText || !$0.isPunctuation) }) else {
             self = .wrong("is empty")
             return
         }
@@ -75,8 +81,9 @@ extension PromptCheck {
 
     private static func json(in response: String) -> AFMJSONValue? {
         var text = response.trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.hasPrefix("```"), let lineEnd = text.firstIndex(of: "\n") {
-            text = text[text.index(after: lineEnd)...].replacingOccurrences(of: "```", with: "")
+        if text.hasPrefix("```"), let lineEnd = text.firstIndex(where: \.isNewline) {
+            text = String(text[text.index(after: lineEnd)...])
+            if text.hasSuffix("```") { text.removeLast(3) }
         }
         return try? JSONDecoder().decode(AFMJSONValue.self, from: Data(text.utf8))
     }
@@ -95,6 +102,8 @@ extension PromptCheck {
         case (.number(let actual), .number(let expected)): abs(actual - expected) < 0.000_001
         case (.array(let actual), .array(let expected)):
             actual.count == expected.count && zip(actual, expected).allSatisfy(matches)
+        case (.object(let actual), .object(let expected)):
+            actual.count == expected.count && expected.allSatisfy { key, value in actual[key].map { matches($0, value) } ?? false }
         default: actual == expected
         }
     }
@@ -218,9 +227,13 @@ struct CaseReport: Encodable {
         let failed = reports.count { !$0.passed }
         let cases = reports.map { report in
             let open = "  <testcase classname=\"afm\" name=\"\(escape(report.name))\""
-            guard !report.passed else { return "\(open)/>" }
+            let unclear = report.unclearResponses.map { "Unclear, please read: \($0)" }
+            guard !report.passed else {
+                return unclear.isEmpty ? "\(open)/>"
+                    : "\(open)>\n    <system-out>\(escape(unclear.joined(separator: "\n")))</system-out>\n  </testcase>"
+            }
             let detail = ([report.firstFailure?.reason, report.firstFailure?.response].compactMap(\.self)
-                + report.unclearResponses.map { "Unclear, please read: \($0)" }).joined(separator: "\n")
+                + unclear).joined(separator: "\n")
             return "\(open)>\n    <failure message=\"\(escape(report.summary))\">\(escape(detail))</failure>\n  </testcase>"
         }
         return """

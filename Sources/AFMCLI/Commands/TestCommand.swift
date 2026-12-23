@@ -63,6 +63,9 @@ struct TestCommand: AsyncParsableCommand {
         if options.pretty, resolvedFormat != .json {
             throw ValidationError("--pretty is only valid with JSON output")
         }
+        if options.dryRun, resolvedFormat == .junit {
+            throw ValidationError("--dry-run has no results to write as junit")
+        }
         if let repeats, repeats < 1 {
             throw ValidationError("--repeat must be at least 1")
         }
@@ -200,7 +203,10 @@ struct TestCommand: AsyncParsableCommand {
 
     private func showProgress(of name: String, run: Int, of repeats: Int) {
         if isatty(STDERR_FILENO) == 1 {
-            fputs("\r\u{1B}[2K\(name.prefix(50)): run \(run) of \(repeats)", stderr)
+            var size = winsize()
+            let columns = ioctl(STDERR_FILENO, UInt(TIOCGWINSZ), &size) == 0 && size.ws_col > 0 ? Int(size.ws_col) : 80
+            let count = ": run \(run) of \(repeats)"
+            fputs("\r\u{1B}[2K\(name.fitting(columns: min(50, columns - count.count - 1)))\(count)", stderr)
         } else if run == 1 {
             fputs("\(name): \(repeats) runs\n", stderr)
         }

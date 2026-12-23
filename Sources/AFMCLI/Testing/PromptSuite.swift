@@ -12,7 +12,7 @@ struct PromptSuite: Codable, Equatable, Sendable {
     var cases: [PromptCase]
 
     static func load(from path: String) throws -> Self {
-        let size = try? FileManager.default.attributesOfItem(atPath: expandedPathString(path))[.size] as? Int
+        let size = try? FileManager.default.attributesOfItem(atPath: URL(fileURLWithPath: expandedPathString(path)).resolvingSymlinksInPath().path)[.size] as? Int
         guard size ?? 0 <= 10_000_000 else { throw ValidationError("The prompt file is larger than 10 MB") }
         return try parse(readTextFile(path: path, optionName: "prompt"), source: expandedPathString(path))
     }
@@ -46,30 +46,33 @@ struct PromptSuite: Codable, Equatable, Sendable {
     /// Yams crashes on a list or mapping used as a key, which is how YAML reads an unquoted `{{name}}`.
     /// It also copies what an alias points to at every use, so nested aliases can fill the memory.
     private static func loadYAML(_ text: String) throws -> Any? {
-        var count = 0
+        var (count, bytes) = (0, 0)
         func checkValues(_ node: Node, depth: Int) throws {
             guard depth <= 100 else { throw ValidationError("nested more than 100 levels deep") }
             count += 1
-            guard count <= 100_000 else {
-                throw ValidationError("more than 100,000 values. Aliases such as *name repeat everything they point to")
+            bytes += node.scalar?.string.utf8.count ?? 0
+            guard count <= 100_000, bytes <= 20_000_000 else {
+                throw ValidationError("more than 100,000 values or 20 MB of text. Aliases such as *name repeat everything they point to")
             }
             for (key, value) in node.mapping ?? [:] {
                 guard key.scalar != nil else {
                     let place = key.mark.map { "line \($0.line): " } ?? ""
                     throw ValidationError("\(place)a key must be plain text. Put quotes around text such as {{name}}")
                 }
+                bytes += key.scalar?.string.utf8.count ?? 0
                 try checkValues(value, depth: depth + 1)
             }
             try node.sequence?.forEach { try checkValues($0, depth: depth + 1) }
         }
         return try withDeepStack {
-            guard let node = try withTimeLimit({ try Yams.compose(yaml: text, plainResolver()) }) else { return nil }
+            guard let node = try Yams.compose(yaml: text, plainResolver()) else { return nil }
             try checkValues(node, depth: 1)
             return node.any
         }
     }
 
-    /// Yams calls itself for every level, up to 1,000 of them. That is too deep for the stack of a Swift task.
+    /// Yams calls itself for every level, up to 1,000 of them, which is too deep for the stack of a Swift task.
+    /// It also compares keys, which never ends for a key made of nested aliases, and it cannot be interrupted.
     private static func withDeepStack(_ work: @escaping () throws -> Any?) throws -> Any? {
         nonisolated(unsafe) let work = work
         nonisolated(unsafe) var result: Result<Any?, any Error> = .success(nil)
@@ -80,26 +83,10 @@ struct PromptSuite: Codable, Equatable, Sendable {
         }
         thread.stackSize = 64 << 20
         thread.start()
-        done.wait()
+        guard done.wait(timeout: .now() + 30) == .success else {
+            throw ValidationError("reading takes too long. Check its YAML aliases (*name)")
+        }
         return try result.get()
-    }
-
-    /// Yams compares keys while it reads, which never ends for a key made of nested aliases, and it cannot be
-    /// interrupted. Counts the CPU time of this process, so a busy Mac does not matter.
-    private static func withTimeLimit<Value>(_ work: () throws -> Value) rethrows -> Value {
-        signal(SIGVTALRM) { _ in
-            let message: StaticString = "Error: Could not read the prompt file: it takes too long. Check its YAML aliases (*name)\n"
-            write(STDERR_FILENO, message.utf8Start, message.utf8CodeUnitCount)
-            _exit(64)
-        }
-        var limit = itimerval(it_interval: timeval(), it_value: timeval(tv_sec: 10, tv_usec: 0))
-        setitimer(ITIMER_VIRTUAL, &limit, nil)
-        defer {
-            limit.it_value = timeval()
-            setitimer(ITIMER_VIRTUAL, &limit, nil)
-            signal(SIGVTALRM, SIG_DFL)
-        }
-        return try work()
     }
 
     /// YAML 1.1 reads `10:30` as 630 and `yes` as true. Keep both as text, like JSON would.
@@ -133,8 +120,8 @@ struct PromptSuite: Codable, Equatable, Sendable {
             guard [item.name, item.prompt].allSatisfy({ $0.contains { !$0.isWhitespace } }) else {
                 throw ValidationError("every case needs a non-empty name and prompt")
             }
-            guard item.name == item.name.terminalSafe, !item.name.contains(where: \.isNewline) else {
-                throw ValidationError("a case name contains line breaks or control characters")
+            guard item.name == item.name.terminalSafe, !item.name.contains(where: { $0.isNewline || $0 == "\t" }) else {
+                throw ValidationError("a case name contains line breaks, tabs or control characters")
             }
             guard names.insert(item.name).inserted else {
                 throw ValidationError("case name '\(item.name)' is used twice")
@@ -277,6 +264,21 @@ extension String {
         String(String.UnicodeScalarView(unicodeScalars.filter {
             $0 == "\n" || $0 == "\t" || !($0.properties.generalCategory == .control || $0.properties.isBidiControl)
         }))
+    }
+
+    /// The start of the text that fits. Chinese, Japanese and Korean letters and emoji take two columns.
+    func fitting(columns: Int) -> Substring {
+        var width = 0
+        return prefix { character in
+            let isWide = character.unicodeScalars.contains {
+                (0x1100...0x115F).contains($0.value) || (0x2E80...0xA4CF).contains($0.value)
+                    || (0xAC00...0xD7A3).contains($0.value) || (0xF900...0xFAFF).contains($0.value)
+                    || (0xFE30...0xFE6F).contains($0.value) || (0xFF00...0xFF60).contains($0.value)
+                    || $0.value >= 0x1F000 || $0.value == 0xFE0F
+            }
+            width += isWide ? 2 : 1
+            return width <= columns
+        }
     }
 }
 
