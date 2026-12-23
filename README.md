@@ -2,11 +2,13 @@
 
 `afm` is a Swift command-line tool for working with Apple's Foundation Models framework from the terminal, scripts, local servers, and agent workflows.
 
-Use it to check runtime availability, try prompts, stream responses, count tokens, run structured-output flows, validate tools, export transcripts, serve local chat-compatible endpoints, and connect automation to a signed Foundation Lab host.
+Use it to check runtime availability, try prompts, stream responses, count tokens, run structured-output flows, validate tools, export transcripts, and serve local chat-compatible endpoints.
 
 The CLI is a standalone package. It depends on [FoundationModelsKit](https://github.com/rryam/FoundationModelsKit) for the core Foundation Models helpers, while the server runtime (`AFMServer`) now lives in this repo alongside the `afm` developer tool.
 
-Apple's native `fm` tool remains the system-owned interface. `afm` complements it with scriptable JSON output, request validation, local OpenAI-style chat endpoints, and the signed Foundation Lab bridge that lets agents use PCC without pretending PCC is a raw server API.
+Apple's native `fm` tool remains the system-owned interface. `afm` complements it with scriptable JSON output, request validation, and local OpenAI-style chat endpoints.
+
+`afm bridge` was removed because Foundation Lab no longer hosts it. On macOS 27, use `fm respond --model pcc` for Private Cloud Compute.
 
 ## Requirements
 
@@ -15,9 +17,8 @@ Apple's native `fm` tool remains the system-owned interface. `afm` complements i
 - Xcode 26.6 or Xcode 27
 - Apple Silicon with Apple Intelligence for live on-device model execution
 - OS 27 and the right entitlement state for Private Cloud Compute checks
-- A signed Foundation Lab host when a separate process needs to execute PCC
 
-File-based workflows, dry runs, schema inspection, token estimates, tool validation, and server request validation are useful even when live model execution is unavailable. Unsigned CLI processes can inspect the PCC boundary, but PCC execution belongs to the signed host that owns the entitlement.
+File-based workflows, dry runs, schema inspection, token estimates, tool validation, and server request validation are useful even when live model execution is unavailable. `afm` reports PCC availability but cannot run prompts on it.
 
 ## Build
 
@@ -58,8 +59,6 @@ afm schema run typed-person --input "Alex Rivera is a designer in Berlin."
 afm tool inspect --tool demo-weather
 afm serve
 afm serve --ui
-afm bridge status
-afm bridge chat --model pcc --prompt "Summarize this repository."
 ```
 
 ## Runtime Checks
@@ -188,20 +187,6 @@ The workbench serves:
 - `/api/workbench/chat`: a JSON wrapper around the direct local server or signed bridge chat path.
 
 `--ui` requires TCP because browsers cannot open Unix-domain sockets. PCC runs still use the signed Foundation Lab bridge; the workbench only makes that boundary visible and easier to drive from a browser.
-
-## Foundation Lab Bridge
-
-`afm bridge` talks to a signed Foundation Lab host when a separate process needs to use the app as the model host. This is the PCC path for agents and automation: Foundation Lab owns the entitlement and the local bridge exposes only an authenticated loopback descriptor.
-
-```bash
-afm bridge prepare
-afm bridge ensure
-afm bridge status
-afm bridge models
-afm bridge chat --model pcc --prompt "Summarize this repository."
-```
-
-This keeps the CLI useful in headless scripts and agent workflows while still letting Foundation Lab own app-specific hosting.
 
 ## Release
 
