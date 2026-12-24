@@ -232,11 +232,11 @@ Bare tool identifiers resolve through `--tool-dir`, which defaults to `.afm/tool
 The CLI version is declared in `AFMRootCommand`. Tagged releases use the same semantic version as the Git tag, build a universal macOS binary, and optionally update the Homebrew tap:
 
 ```bash
-git tag 0.2.0
-git push origin 0.2.0
+git tag 0.3.0
+git push origin 0.3.0
 ```
 
-After the release workflow publishes `afm_0.2.0_macOS_universal`, the tap formula should point at that artifact and checksum.
+After the release workflow publishes `afm_0.3.0_macOS_universal`, the tap formula should point at that artifact and checksum.
 
 ## Files And Automation
 

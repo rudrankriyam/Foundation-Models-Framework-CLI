@@ -32,7 +32,7 @@ func rootVersionMatchesReleaseLine() throws {
     let result = try runAFM("--version")
 
     #expect(result.status == 0)
-    #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0.2.0")
+    #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0.3.0")
 }
 
 @Test("Root dry-run emits a request shape instead of normal help output")
